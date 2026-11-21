@@ -100,9 +100,10 @@ Keep the `BOT_*` values consistent with the corresponding `BOT_DB_*` and
 
 ### RabbitMQ topology
 
-Service A declares these objects on startup in `spring.rabbitmq.virtual-host`
+Service A declares these objects when it connects to `spring.rabbitmq.virtual-host`
 (`SPRING_RABBITMQ_VIRTUAL_HOST`). The vhost must already exist; the local stack creates
-it from `RABBITMQ_VHOST`. Keep Service B on the same vhost.
+it from `RABBITMQ_VHOST`. Keep Service B on the same vhost. A can start and accept
+task submissions while RabbitMQ is down; committed tasks stay in the outbox.
 
 | Default name | Object | Purpose | Service A property |
 | --- | --- | --- | --- |
@@ -126,7 +127,9 @@ default `1s`). It locks up to `mineberries.outbox.relay.batch-size` rows at a ti
 (default `100`) and waits up to `mineberries.outbox.relay.confirm-timeout` for each
 publisher confirm (default `5s`).
 
-Failed rows remain unsent and retry independently. `mineberries.outbox.relay.retry-base`
+Failed rows remain unsent. A confirm timeout or connection/channel failure ends the
+batch and pauses the relay for the failed attempt's backoff. A cancel waits until
+its task is confirmed and marked sent. `mineberries.outbox.relay.retry-base`
 (default `1s`) sets the initial retry ceiling, which doubles per failed attempt up to
 `mineberries.outbox.relay.retry-cap` (default `1m`). The actual delay is randomly chosen
 between half the ceiling and the ceiling, with a minimum of 1 ms.
@@ -139,6 +142,14 @@ deletions per transaction and never removes unsent rows.
 Service A's `events` listener uses one consumer by default. Set
 `mineberries.rabbitmq.events-concurrency` to change the count. Keep it at one
 if events must be handled in delivery order.
+
+Run only one instance of Service A: each instance rehydrates all active tasks into
+memory. Synchronous callbacks on `AbstractTask.result()` and `onProgress()` that
+are fired by an event run on the event-applying thread in Spring's `afterCommit`
+phase. Transactional work that joins that already-committed transaction can
+silently lose its writes unless it uses `REQUIRES_NEW`. Put durable business
+effects in a terminal `TaskManager.reattach` continuation instead; it runs in a
+new transaction and its writes commit together with `processed_at`.
 
 Service A checks every minute for terminal tasks with no registered continuation.
 `mineberries.messaging.continuation-grace` defaults to `5m` and allows time after

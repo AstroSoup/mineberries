@@ -9,7 +9,6 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
-import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.experimental.Accessors;
 import ru.astrosoup.mineberries.messaging.common.exceptions.TaskFailedException;
@@ -30,7 +29,7 @@ import ru.astrosoup.mineberries.messaging.common.exceptions.TaskFailedException;
  *
  * @param <R> result type produced by the task
  */
-@AllArgsConstructor @Accessors(fluent = true)
+@Accessors(fluent = true)
 public abstract class AbstractTask<R> {
 
     private final @Getter UUID id;
@@ -53,6 +52,13 @@ public abstract class AbstractTask<R> {
     public TaskState state() {
         return state.get();
     }
+    /**
+     * Returns a copy of the result future. Synchronous callbacks triggered by
+     * a durable event run on the event-applying thread in Spring's {@code afterCommit}
+     * phase. Transactional work that does not use {@code REQUIRES_NEW} can join the
+     * already-committed transaction and silently lose its writes. Put durable
+     * business effects in a terminal {@link TaskManager#reattach} continuation instead.
+     */
     public CompletableFuture<R> result() {
         return result.copy();
     }
@@ -78,6 +84,13 @@ public abstract class AbstractTask<R> {
     }
 
     // public methods
+    /**
+     * Registers a synchronous progress listener. For durable events it runs on
+     * the event-applying thread in Spring's {@code afterCommit} phase. Transactional
+     * work that does not use {@code REQUIRES_NEW} can join the already-committed
+     * transaction and silently lose its writes. Put durable business effects
+     * in a terminal {@link TaskManager#reattach} continuation instead.
+     */
     public void onProgress(Consumer<TaskProgress> listener) {
         progressListeners.add(listener);
     }

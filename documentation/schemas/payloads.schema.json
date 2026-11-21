@@ -214,7 +214,7 @@
       "type": "object",
       "required": ["bot"],
       "properties": {
-        "bot": { "type": "string", "minLength": 1 }
+        "bot": { "$ref": "common.schema.json#/$defs/nickname" }
       },
       "additionalProperties": true
     },
@@ -222,7 +222,7 @@
       "type": "object",
       "required": ["stage"],
       "properties": {
-        "stage": { "$ref": "common.schema.json#/$defs/nonBlank" }
+        "stage": { "$ref": "common.schema.json#/$defs/nonBlank", "maxLength": 100 }
       },
       "additionalProperties": true
     },
@@ -230,7 +230,7 @@
       "type": "object",
       "required": ["message", "retryable", "outcomeUnknown"],
       "properties": {
-        "message": { "$ref": "common.schema.json#/$defs/nonBlank" },
+        "message": { "$ref": "common.schema.json#/$defs/nonBlank", "maxLength": 2000 },
         "retryable": { "type": "boolean" },
         "outcomeUnknown": { "type": "boolean" }
       },

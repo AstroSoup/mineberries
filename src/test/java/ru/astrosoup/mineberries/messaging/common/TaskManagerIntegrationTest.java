@@ -446,6 +446,81 @@ class TaskManagerIntegrationTest extends AbstractIntegrationTest {
         assertEquals(originalUnknown, stored(unknown));
     }
 
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void wrongCompletedResultFailsDurablyAndCanBeHandledAgainAfterRestart(CapturedOutput output) throws Exception {
+        var task = transaction.execute(status -> manager.submit(payment(id)));
+        events.publish(Events.accepted(id, 0, "banker_bot"));
+        var errors = new ArrayList<TaskError>();
+        manager.reattach(SendPayment.class, completed -> {
+            if (!completed.state().isTerminal()) return;
+            errors.add(taskError(completed));
+            throw new IllegalStateException("Retry continuation after restart");
+        });
+
+        // This result shape passes EventMessageDecoder, but it is for collect_payment, not send_payment.
+        try (var fixture = getClass().getResourceAsStream("/contract/event.completed.banker.collect_payment.json")) {
+            var body = mapper.readTree(fixture).asObject().put("messageId", id.toString()).put("version", 3);
+            body.path("payload").asObject().put("payerNickname", "sensitive_value");
+            events.publish(mapper.treeToValue(body, EventDto.class));
+        }
+
+        var error = new TaskError("Could not decode task event", false, true);
+        assertEquals(List.of(error), errors);
+        assertEquals(TaskState.FAILED, task.state());
+        assertEquals(error, taskError(task));
+        assertFalse(taskIds(manager.activeTasks()).contains(id));
+        var row = stored(id);
+        assertEquals(TaskState.FAILED, row.state());
+        assertEquals(3, row.lastEventVersion());
+        assertEquals(error, mapper.readValue(row.error(), TaskError.class));
+        assertNull(row.result());
+        assertNull(row.processedAt());
+        assertTrue(output.getAll().lines().anyMatch(line -> line.contains("ERROR")
+                && line.contains("Could not decode terminal event COMPLETED for task " + id)));
+        assertFalse(output.getAll().contains("sensitive_value"));
+
+        var restarted = new TaskManager(outbox, new InMemoryBroker(), codec, repository, mapper, transactionManager);
+        assertFalse(taskIds(restarted.activeTasks()).contains(id));
+        restarted.reattach(SendPayment.class, recovered -> {
+            assertEquals(TaskState.FAILED, recovered.state());
+            errors.add(taskError(recovered));
+        });
+        assertEquals(List.of(error, error), errors);
+        assertNotNull(stored(id).processedAt());
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void malformedProgressDoesNotChangeTheRowOrSettleTheFuture(CapturedOutput output) {
+        var task = transaction.execute(status -> manager.submit(payment(id)));
+        events.publish(Events.accepted(id, 0, "banker_bot"));
+        events.publish(Events.progress(id, 1, "waiting"));
+        var prior = stored(id);
+
+        events.publish(Events.of(id, 2, EventType.PROGRESS, Map.of("other", "sensitive_value")));
+
+        assertEquals(prior, stored(id));
+        assertEquals("waiting", task.progress().stage());
+        assertFalse(task.result().isDone());
+        assertTrue(output.getAll().lines().anyMatch(line -> line.contains("WARN")
+                && line.contains("Could not decode event PROGRESS for task " + id)));
+        assertFalse(output.getAll().contains("sensitive_value"));
+
+        var afterRestart = new InMemoryBroker();
+        var restarted = new TaskManager(outbox, afterRestart, codec, repository, mapper, transactionManager);
+        var recovered = taskWithId(restarted.activeTasks(), id);
+        assertEquals(TaskState.ACCEPTED, recovered.state());
+        assertEquals("waiting", recovered.progress().stage());
+        afterRestart.publish(Events.progress(id, 2, "confirmed"));
+        assertEquals("confirmed", recovered.progress().stage());
+    }
+
+    private static TaskError taskError(AbstractTask<?> task) {
+        var failure = assertThrows(CompletionException.class, task.result()::join);
+        return assertInstanceOf(TaskFailedException.class, failure.getCause()).error();
+    }
+
     @Nested
     class Cancellation {
         @ParameterizedTest

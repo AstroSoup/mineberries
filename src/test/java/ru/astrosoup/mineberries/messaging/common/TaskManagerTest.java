@@ -242,8 +242,9 @@ class TaskManagerTest {
 
         broker.publish(Events.completed(task.id(), 0, Map.of("recipientNickname", "seller"))); // "amount" missing
 
-        assertInstanceOf(IllegalStateException.class, failureOf(task.result()));
-        assertFalse(task.state().isTerminal());
+        var failure = assertInstanceOf(TaskFailedException.class, failureOf(task.result()));
+        assertEquals(new TaskError("Could not decode task event", false, true), failure.error());
+        assertEquals(TaskState.FAILED, task.state());
     }
 
     @Test

@@ -39,12 +39,16 @@ import tools.jackson.databind.ObjectMapper;
  * <p>Submitted tasks are kept until a terminal event arrives. Events are
  * matched to tasks by message id and applied in version order; late or
  * duplicate events are ignored.
+ *
+ * <p>Service A assumes a single instance: each instance rehydrates all active
+ * tasks into its own memory.
  */
 @Slf4j
 public class TaskManager {
     private static final int CANCEL_SCHEMA_VERSION = 1;
     private static final TaskError DEADLINE_FAILURE =
             new TaskError("No bot outcome after the task deadline and cancellation grace period", false, true);
+    private static final TaskError DECODE_FAILURE = new TaskError("Could not decode task event", false, true);
 
     private final MessageSender sender;
     private final TaskCodec codec;
@@ -134,6 +138,14 @@ public class TaskManager {
      * Successful terminal handling sets {@code processed_at}; failures leave it
      * unset so the continuation can run again on restart.
      *
+     * <p>Put durable business effects in the terminal continuation itself. It runs
+     * in a new transaction and its writes commit together with {@code processed_at}.
+     * Synchronous callbacks attached to {@link AbstractTask#result()} or
+     * {@link AbstractTask#onProgress(Consumer)} and fired by an event instead run on
+     * the event-applying thread in Spring's {@code afterCommit} phase. Writes that
+     * join that already-committed transaction rather than using {@code REQUIRES_NEW}
+     * may be silently lost.
+     *
      * @throws IllegalStateException if this task class already has an owner
      */
     public <T extends AbstractTask<?>> void reattach(Class<T> taskClass, Consumer<T> continuation) {
@@ -149,8 +161,8 @@ public class TaskManager {
     void scanDeadlines() {
         if (persistence == null) return;
         var now = deadlines.now();
-        for (var id : persistence.tasks().listOverdueTimedTasks(now.minus(deadlines.codeBuffer()),
-                now.minus(deadlines.paymentBuffer()))) {
+        for (var id : persistence.tasks().listOverdueTimedTasks(TaskDeadlines.CODE_TYPE,
+                now.minus(deadlines.codeBuffer()), TaskDeadlines.PAYMENT_TYPE, now.minus(deadlines.paymentBuffer()))) {
             try {
                 persistence.taskTransaction().executeWithoutResult(status -> handleOverdueTask(id));
             } catch (RuntimeException e) {
@@ -349,8 +361,10 @@ public class TaskManager {
             log.debug("Event for unknown/finished task {}: {}", dto.messageId(), dto.type());
             return;
         }
+        var event = decodeTaskEvent(codec.taskType(task.getClass()), dto);
+        if (event == null) return;
         try {
-            task.apply(codec.decode(task.getClass(), dto));
+            task.apply(event);
         } catch (RuntimeException e) {
             log.warn("Can't process event {} for task {}", dto.type(), dto.messageId());
             task.failLocally(e);
@@ -366,16 +380,8 @@ public class TaskManager {
         }
         if (task.state().isTerminal() || dto.version() <= task.lastEventVersion()) return;
 
-        TaskEvent<Object> event;
-        try {
-            event = codec.decodeEvent(task.type(), dto);
-        } catch (RuntimeException e) {
-            // Preserve local failure semantics without changing durable task state.
-            log.warn("Can't decode event {} for task {}", dto.type(), task.taskId());
-            afterCommit(() -> failActiveTask(task.taskId(), "Could not decode task event"));
-            return;
-        }
-
+        var event = decodeTaskEvent(task.type(), dto);
+        if (event == null) return;
         var update = eventUpdate(task, event, dto);
         var late = deadlines.lateCompletion(task, event);
         if (!persistence.tasks().updateAfterEvent(task.taskId(), update, deadlines.now(), late != null)) {
@@ -385,6 +391,24 @@ public class TaskManager {
             applyCommittedEvent(task, event, update.state().isTerminal());
             if (late != null) publishLateCompletion(late);
         });
+    }
+
+    private TaskEvent<Object> decodeTaskEvent(String taskType, EventDto dto) {
+        try {
+            return codec.decodeEvent(taskType, dto);
+        } catch (RuntimeException e) {
+            // Decode exceptions can include raw payload data.
+            return switch (dto.type()) {
+                case COMPLETED, FAILED, CANCELED -> {
+                    log.error("Could not decode terminal event {} for task {}", dto.type(), dto.messageId());
+                    yield new TaskEvent.Failed<>(dto.version(), DECODE_FAILURE);
+                }
+                case ACCEPTED, PROGRESS -> {
+                    log.warn("Could not decode event {} for task {}", dto.type(), dto.messageId());
+                    yield null;
+                }
+            };
+        }
     }
 
     private void publishLateCompletion(LateTaskCompletion late) {
@@ -444,11 +468,6 @@ public class TaskManager {
             task.failLocally(new IllegalStateException("Could not notify task listeners"));
         }
         if (terminal) continuations.terminal(task);
-    }
-
-    private void failActiveTask(UUID id, String message) {
-        var task = activeTask(id);
-        if (task != null) task.failLocally(new IllegalStateException(message));
     }
 
     @SuppressWarnings("unchecked")

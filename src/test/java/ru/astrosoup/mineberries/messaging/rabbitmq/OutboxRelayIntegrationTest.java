@@ -4,7 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.startsWith;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -20,6 +25,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import com.rabbitmq.client.Channel;
 import com.rabbitmq.client.GetResponse;
@@ -31,7 +37,9 @@ import org.springframework.amqp.rabbit.connection.Connection;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.boot.amqp.autoconfigure.RabbitAutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -109,6 +117,52 @@ class OutboxRelayIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void applicationStartsAndAcceptsTasksWhileRabbitMqIsStoppedThenRelaysThem() throws Exception {
+        assertEquals(0, RABBITMQ.execInContainer("rabbitmqctl", "stop_app").getExitCode());
+        var brokerStarted = new AtomicBoolean();
+        try {
+            contextRunner()
+                    .withUserConfiguration(OutboxRelayConfiguration.class, RabbitEventSourceConfiguration.class,
+                            StartupTaskManagerConfiguration.class)
+                    .withBean(JdbcClient.class, () -> jdbc)
+                    .withBean(PlatformTransactionManager.class, () -> transactions)
+                    .withBean(ObjectMapper.class, () -> mapper)
+                    .withBean(TaskCodec.class, () -> codec)
+                    .withBean(OutboxMessageSender.class, () -> sender)
+                    .withPropertyValues("spring.rabbitmq.connection-timeout=500ms",
+                            "mineberries.rabbitmq.events-queue=" + tasksQueue + ".events",
+                            "mineberries.outbox.relay.interval=50ms",
+                            "mineberries.outbox.relay.retry-base=100ms",
+                            "mineberries.outbox.relay.retry-cap=500ms")
+                    .run(app -> {
+                        assertThat(app).hasNotFailed();
+                        submitTasks(app.getBean(TaskManager.class), 1, false);
+                        assertEquals(taskIds, storedTaskIds());
+                        assertEquals(taskIds, unsentTaskIds());
+                        await().atMost(Duration.ofSeconds(5)).until(() -> retryStates().getFirst().attempts() > 0);
+
+                        assertEquals(0, RABBITMQ.execInContainer("rabbitmqctl", "start_app").getExitCode());
+                        brokerStarted.set(true);
+                        await().atMost(Duration.ofSeconds(20)).until(() -> sentTaskIds().equals(taskIds));
+                        assertMessages(expected, drain(app.getBean(ConnectionFactory.class)));
+                    });
+        } finally {
+            if (!brokerStarted.get()) {
+                assertEquals(0, RABBITMQ.execInContainer("rabbitmqctl", "start_app").getExitCode());
+            }
+        }
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class StartupTaskManagerConfiguration {
+        @Bean
+        TaskManager startupTaskManager(JdbcClient jdbc, PlatformTransactionManager transactions, ObjectMapper mapper,
+                                       TaskCodec codec, OutboxMessageSender sender, RabbitEventSource events) {
+            return new TaskManager(sender, events, codec, new TaskRepository(jdbc), mapper, transactions);
+        }
+    }
+
+    @Test
     void concurrentRelaysSkipEachOthersLocksAndDoNotPublishDuplicates() {
         contextRunner().run(context -> {
             assertThat(context).hasNotFailed();
@@ -141,6 +195,39 @@ class OutboxRelayIntegrationTest extends AbstractIntegrationTest {
             assertEquals(taskIds, sentTaskIds());
             var expectedOrder = List.of(expected.get(2), expected.get(3), expected.get(0), expected.get(1));
             assertMessages(expectedOrder, drain(rabbit));
+        });
+    }
+
+    @Test
+    void concurrentRelayCannotPublishACancelWhileAnotherRelayHoldsItsTask() {
+        contextRunner().run(context -> {
+            assertThat(context).hasNotFailed();
+            submitTasks(2, true);
+            var rabbit = context.getBean(ConnectionFactory.class);
+            var taskLocked = new CountDownLatch(1);
+            var release = new CountDownLatch(1);
+            var pausedRabbit = mock(ConnectionFactory.class);
+            when(pausedRabbit.createConnection()).thenAnswer(call -> {
+                taskLocked.countDown();
+                assertTrue(release.await(10, TimeUnit.SECONDS));
+                return rabbit.createConnection();
+            });
+            var first = new OutboxRelay(jdbc, transactions, pausedRabbit, tasksQueue, 1, CONFIRM_TIMEOUT, BACKOFF);
+            var second = relay(rabbit);
+            try (var executor = Executors.newFixedThreadPool(2)) {
+                var firstRun = executor.submit(first::relayBatch);
+                try {
+                    assertTrue(taskLocked.await(5, TimeUnit.SECONDS));
+                    executor.submit(second::relayBatch).get(5, TimeUnit.SECONDS);
+                    assertEquals(List.of(taskIds.get(1)), sentTaskIds(), "Only the unrelated row is eligible");
+                    assertEquals(List.of(taskIds.getFirst(), taskIds.getFirst()), unsentTaskIds());
+                } finally {
+                    release.countDown();
+                }
+                firstRun.get(5, TimeUnit.SECONDS);
+            }
+            second.relayBatch();
+            assertMessages(List.of(expected.get(1), expected.get(0), expected.get(2)), drain(rabbit));
         });
     }
 
@@ -207,15 +294,18 @@ class OutboxRelayIntegrationTest extends AbstractIntegrationTest {
             try {
                 assertEquals(0, RABBITMQ.execInContainer("rabbitmqctl", "stop_app").getExitCode());
                 relay.relayBatch();
-                assertRetries(1, "RabbitMQ connection or publish failed");
-
-                var waiting = retryStates();
-                relay.relayBatch();
-                assertEquals(waiting, retryStates(), "A failed row must not be retried before it is due");
+                assertTrue(sentTaskIds().isEmpty());
+                assertEquals(List.of(new RetryState(1, "RabbitMQ connection or publish failed", true),
+                        new RetryState(0, null, false)), retryStates());
 
                 makeRetriesDue();
+                var waiting = retryStates();
                 relay.relayBatch();
-                assertRetries(2, "RabbitMQ connection or publish failed");
+                assertEquals(waiting, retryStates(), "The affected relay must pause before opening another batch");
+
+                relay(rabbit).relayBatch();
+                assertEquals(List.of(new RetryState(2, "RabbitMQ connection or publish failed", true),
+                        new RetryState(0, null, false)), retryStates());
             } finally {
                 assertEquals(0, RABBITMQ.execInContainer("rabbitmqctl", "start_app").getExitCode());
             }
@@ -223,7 +313,7 @@ class OutboxRelayIntegrationTest extends AbstractIntegrationTest {
             makeRetriesDue();
             relay(rabbit).relayBatch();
             assertEquals(taskIds, sentTaskIds());
-            assertEquals(List.of(new RetryState(2, null, false), new RetryState(2, null, false)), retryStates());
+            assertEquals(List.of(new RetryState(2, null, false), new RetryState(0, null, false)), retryStates());
             assertMessages(expected, drain(rabbit));
         });
     }
@@ -279,7 +369,7 @@ class OutboxRelayIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void brokerRejectedPoisonRowDoesNotBlockTheNextRow() {
+    void rejectedTaskBlocksItsDueCancelButNotAnUnrelatedRow() {
         try (var broker = new RabbitMQContainer(DockerImageName.parse("rabbitmq:4-management"))
                 .withAdminUser(RABBITMQ.getAdminUsername())
                 .withAdminPassword(RABBITMQ.getAdminPassword())
@@ -288,23 +378,82 @@ class OutboxRelayIntegrationTest extends AbstractIntegrationTest {
             broker.start();
             contextRunner(broker).run(context -> {
                 assertThat(context).hasNotFailed();
-                submitTasks(2, false);
+                submitTasks(2, true);
                 jdbc.sql("""
                         UPDATE outbox
                         SET payload = payload || jsonb_build_object('extra', repeat('x', 8192))
-                        WHERE message_id = ?
+                        WHERE message_id = ? AND kind = 'task'
                         """).param(taskIds.getFirst()).update();
                 var rabbit = context.getBean(ConnectionFactory.class);
 
-                relay(rabbit).relayBatch();
+                var relay = relay(rabbit);
+                relay.relayBatch();
+                relay.relayBatch(); // The cancel remains ineligible while the task is waiting for retry.
 
                 assertEquals(List.of(taskIds.get(1)), sentTaskIds());
-                var states = retryStates();
-                assertEquals(new RetryState(1, "RabbitMQ connection or publish failed", true), states.getFirst());
-                assertEquals(0, states.get(1).attempts());
-                assertMessages(expected.subList(1, 2), drain(rabbit));
+                assertEquals(List.of(new RetryState(1, "RabbitMQ rejected an oversized message", true),
+                        new RetryState(0, null, false), new RetryState(0, null, false)), retryStates());
+                assertMessages(List.of(expected.get(1)), drain(rabbit));
+
+                jdbc.sql("UPDATE outbox SET payload = payload - 'extra' WHERE message_id = ? AND kind = 'task'")
+                        .param(taskIds.getFirst()).update();
+                makeRetriesDue();
+                relay.relayBatch();
+                assertMessages(List.of(expected.getFirst()), drain(rabbit));
+                assertEquals(List.of(taskIds.getFirst()), unsentTaskIds());
+                relay.relayBatch();
+                assertMessages(List.of(expected.getLast()), drain(rabbit));
             });
         }
+    }
+
+    @Test
+    void unresponsiveBrokerAbortsALargeBatchAfterOneConfirmTimeout() {
+        contextRunner().run(context -> {
+            assertThat(context).hasNotFailed();
+            submitTasks(24, false);
+            var publisher = context.getBean(ConnectionFactory.class).getPublisherConnectionFactory();
+            var connection = publisher.createConnection();
+            var delegate = connection.getDelegate();
+            var channel = delegate.openChannel().orElseThrow();
+            var paused = new AtomicBoolean();
+            var wrapped = mock(Channel.class, delegatesTo(channel));
+            doAnswer(call -> {
+                RABBITMQ.getDockerClient().pauseContainerCmd(RABBITMQ.getContainerId()).exec();
+                paused.set(true);
+                channel.basicPublish(call.getArgument(0), call.getArgument(1), call.getArgument(2),
+                        call.getArgument(3), call.getArgument(4));
+                return null;
+            }).when(wrapped).basicPublish(anyString(), anyString(), anyBoolean(), any(), any());
+            var wrappedDelegate = mock(com.rabbitmq.client.Connection.class, delegatesTo(delegate));
+            doReturn(Optional.of(wrapped)).when(wrappedDelegate).openChannel();
+            var wrappedConnection = mock(Connection.class, delegatesTo(connection));
+            when(wrappedConnection.getDelegate()).thenReturn(wrappedDelegate);
+            var factory = mock(ConnectionFactory.class);
+            when(factory.createConnection()).thenReturn(wrappedConnection);
+
+            var relay = new OutboxRelay(jdbc, transactions, factory, tasksQueue, 100,
+                    Duration.ofMillis(500), BACKOFF);
+            try (var executor = Executors.newSingleThreadExecutor()) {
+                var run = executor.submit(relay::relayBatch);
+                try {
+                    run.get(4, TimeUnit.SECONDS);
+                    assertTrue(paused.get());
+                    var states = retryStates();
+                    assertEquals(new RetryState(1, "Timed out waiting for RabbitMQ publisher confirm", true), states.getFirst());
+                    assertTrue(states.subList(1, states.size()).stream().allMatch(state -> state.attempts() == 0));
+                    assertEquals(taskIds, unsentTaskIds());
+                    // The transaction is closed and the lock can be taken by another transaction.
+                    assertEquals(1, jdbc.sql("""
+                            SELECT id FROM outbox WHERE message_id = ? FOR UPDATE NOWAIT
+                            """).param(taskIds.getLast()).query(Long.class).list().size());
+                } finally {
+                    if (paused.get()) {
+                        RABBITMQ.getDockerClient().unpauseContainerCmd(RABBITMQ.getContainerId()).exec();
+                    }
+                }
+            }
+        });
     }
 
     @Test

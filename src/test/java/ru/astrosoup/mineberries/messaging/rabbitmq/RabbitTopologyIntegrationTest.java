@@ -16,6 +16,7 @@ import java.util.Base64;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.boot.amqp.autoconfigure.RabbitAutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -34,11 +35,12 @@ class RabbitTopologyIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void declaresTheDefaultTopologyOnStartupAndCanRedeclareIt() {
+    void declaresTheDefaultTopologyOnConnectionAndCanRedeclareIt() {
         var contextRunner = contextRunner();
         for (int startup = 0; startup < 2; startup++) {
             contextRunner.run(context -> {
                 assertThat(context).hasNotFailed();
+                connect(context.getBean(ConnectionFactory.class));
                 assertTopology("/", "tasks", "tasks.dlx", "tasks.dlq", 20);
                 assertTopology("/", "events", "events.dlx", "events.dlq", 20);
             });
@@ -63,9 +65,14 @@ class RabbitTopologyIntegrationTest extends AbstractIntegrationTest {
                 "mineberries.rabbitmq.delivery-limit=3")
                 .run(context -> {
                     assertThat(context).hasNotFailed();
+                    connect(context.getBean(ConnectionFactory.class));
                     assertTopology(vhost, "worker.in", "worker.in.dead", "quarantine.in", 3);
                     assertTopology(vhost, "worker.out", "worker.out.dead", "quarantine.out", 3);
                 });
+    }
+
+    private static void connect(ConnectionFactory rabbit) {
+        rabbit.createConnection().close();
     }
 
     private ApplicationContextRunner contextRunner() {

@@ -22,6 +22,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -136,6 +138,42 @@ class TaskContinuationsIntegrationTest extends AbstractIntegrationTest {
         assertTrue(jdbc.sql("SELECT task_id FROM task WHERE task_id = ?").param(writeId).query(UUID.class).optional().isEmpty());
         assertTrue(output.getAll().contains("Continuation failed for task " + task.id()));
         assertFalse(output.getAll().contains(marker));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void terminalContinuationCommitsOrRollsBackABusinessWriteWithProcessedAt(boolean failContinuation) {
+        var events = new InMemoryBroker();
+        var manager = manager(events, Duration.ofMinutes(5));
+        var task = submit(manager, payment());
+        String category = "continuation-" + task.id();
+        manager.reattach(SendPayment.class, completed -> {
+            if (!completed.state().isTerminal()) return;
+            assertTrue(completed.result().isDone());
+            jdbc.sql("INSERT INTO category (name) VALUES (?)").param(category).update();
+            assertTrue(categoryExists(category));
+            if (failContinuation) throw new IllegalStateException("Test continuation failure");
+        });
+
+        try {
+            transaction.executeWithoutResult(status -> {
+                events.publish(Events.completed(task.id(), 0, result()));
+                assertFalse(categoryExists(category), "Continuation must run after the event commits");
+                assertNull(processing(task.id()).processedAt());
+            });
+
+            var processed = processing(task.id());
+            assertEquals(TaskState.COMPLETED, processed.state());
+            assertEquals(!failContinuation, processed.processedAt() != null);
+            assertEquals(!failContinuation, categoryExists(category));
+        } finally {
+            jdbc.sql("DELETE FROM category WHERE name = ?").param(category).update();
+        }
+    }
+
+    private boolean categoryExists(String name) {
+        return jdbc.sql("SELECT EXISTS (SELECT 1 FROM category WHERE name = ?)")
+                .param(name).query(Boolean.class).single();
     }
 
     @Test

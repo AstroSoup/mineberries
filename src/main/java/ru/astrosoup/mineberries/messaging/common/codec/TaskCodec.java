@@ -83,7 +83,12 @@ public final class TaskCodec {
         return switch (dto.type()) {
             case ACCEPTED  -> new TaskEvent.Accepted<>(version, (String) p.get("bot"));
             case CANCELED -> new TaskEvent.Cancelled<>(version);
-            case PROGRESS  -> new TaskEvent.Progress<>(version, new TaskProgress((String) p.get("stage")));
+            case PROGRESS  -> {
+                if (!(p.get("stage") instanceof String stage) || stage.isBlank()) {
+                    throw new IllegalArgumentException("PROGRESS requires a non-blank stage");
+                }
+                yield new TaskEvent.Progress<>(version, new TaskProgress(stage));
+            }
             case FAILED    -> new TaskEvent.Failed<>(version, new TaskError(
                     (String) p.get("message"),
                     Boolean.TRUE.equals(p.get("retryable")),

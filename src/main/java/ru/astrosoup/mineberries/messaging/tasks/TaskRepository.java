@@ -162,16 +162,19 @@ public class TaskRepository {
     }
 
     /** Finds active timed tasks beyond their respective buffered deadlines. */
-    public List<UUID> listOverdueTimedTasks(Instant codeCutoff, Instant paymentCutoff) {
+    public List<UUID> listOverdueTimedTasks(String expiringType, Instant expiryCutoff,
+                                           String finishingType, Instant finishCutoff) {
         return jdbc.sql("""
                 SELECT task_id FROM task
                 WHERE state IN ('NEW', 'ACCEPTED') AND (
-                    (type = 'banker.send_verification_code' AND expires_at < ?)
-                    OR (type = 'banker.collect_payment' AND finish_by < ?)
+                    (type = ? AND expires_at < ?)
+                    OR (type = ? AND finish_by < ?)
                 )
                 """)
-                .param(timestamp(codeCutoff))
-                .param(timestamp(paymentCutoff))
+                .param(expiringType)
+                .param(timestamp(expiryCutoff))
+                .param(finishingType)
+                .param(timestamp(finishCutoff))
                 .query(UUID.class)
                 .list();
     }

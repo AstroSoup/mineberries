@@ -30,7 +30,8 @@ that queue's name as the routing key. RabbitMQ dead-letters messages that exceed
 limit.
 
 Publishers use persistent messages. Either service can declare the same topology
-idempotently at startup. If names or the delivery limit are overridden, both services
+idempotently. A declares it on connection, so an unavailable broker does not prevent
+A from starting or accepting submissions. If names or the delivery limit are overridden, both services
 must use the same vhost, names, and declaration arguments.
 
 Transport is at-least-once. Any message may be delivered more than once, and messages may
@@ -58,11 +59,20 @@ business transaction. The task becomes active in memory only after commit. An en
 failure aborts the submission transaction; it is not a `FAILED` event from B.
 
 The relay locks due, unsent rows in ID order, skipping rows locked by another relay.
+It skips a row while a lower-ID row with the same `message_id` is unsent, even if
+that earlier row is locked by another relay or waiting for retry. A failed row
+also prevents any later row for that `message_id` from being published in the batch.
+In particular, A does not publish a cancel before its task. B must still tolerate
+a cancel for a task it has not stored yet, since delivery or processing can be reordered.
+
 It sets `sent_at` per row only after RabbitMQ confirms that message without returning
 it. A nack, timeout, connection failure, or mandatory return leaves that row unsent.
 The relay increments its `attempts`, records a payload-free `last_error`, and sets
-`next_attempt_at` using capped exponential backoff with jitter. Other due rows can
-still be published. Retries and concurrent batches can arrive out of order. If RabbitMQ
+`next_attempt_at` using capped exponential backoff with jitter. A confirm timeout
+or a connection or channel failure ends the batch immediately; the affected relay
+pauses until that retry backoff expires. Row-specific rejections such as a nack,
+mandatory return, or explicit oversized-message rejection don't block other
+message IDs. If RabbitMQ
 accepted a message before its confirmation was lost or the database transaction failed,
 a later publish can deliver it again.
 
@@ -83,6 +93,11 @@ events after a terminal state are acknowledged without changing the task row.
 Accepted changes are saved in the same transaction, even if A has no in-memory
 task for that ID. Local progress listeners and result futures are updated only
 after commit.
+
+If an event passes wire validation but its terminal payload cannot be decoded for
+the task, A records `FAILED` at that event version with `retryable=false` and
+`outcomeUnknown=true`. It logs the task ID without the payload. Undecodable
+non-terminal events are logged and ignored without advancing the version.
 
 At startup, A rebuilds non-terminal tasks from the stored payload and lifecycle
 state. It also rebuilds terminal tasks whose continuation has not been marked
@@ -288,10 +303,10 @@ version lower than the highest one seen. Redelivery of an event reuses the same
 
 | Event type | Payload |
 | --- | --- |
-| `ACCEPTED` | `{ "bot": string }` - the bot that took the task |
-| `PROGRESS` | `{ "stage": string }` |
+| `ACCEPTED` | `{ "bot": nickname }` — Minecraft nickname, 3–16 characters |
+| `PROGRESS` | `{ "stage": string }` — non-blank, at most 100 characters |
 | `COMPLETED` | The result object for the task type, see the catalog above |
-| `FAILED` | `{ "message": string, "retryable": boolean, "outcomeUnknown": boolean }` |
+| `FAILED` | `{ "message": string, "retryable": boolean, "outcomeUnknown": boolean }` — message is non-blank, at most 2,000 characters |
 | `CANCELED` | `{}` (empty object; unknown fields are ignored) |
 
 `ACCEPTED` is normally the first event and has version 0. `COMPLETED`, `FAILED`, and

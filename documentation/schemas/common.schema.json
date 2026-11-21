@@ -16,6 +16,8 @@
     },
     "nickname": {
       "type": "string",
+      "minLength": 3,
+      "maxLength": 16,
       "pattern": "^[A-Za-z0-9_]{3,16}$",
       "description": "A Minecraft nickname."
     },

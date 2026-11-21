@@ -1,18 +1,16 @@
 package ru.astrosoup.mineberries.messaging.rabbitmq;
 
-import org.springframework.amqp.core.AmqpAdmin;
 import org.springframework.amqp.core.BindingBuilder;
 import org.springframework.amqp.core.Declarables;
 import org.springframework.amqp.core.DirectExchange;
 import org.springframework.amqp.core.QueueBuilder;
-import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-/** Declares the shared task and event topology on the configured RabbitMQ vhost. */
+/** Provides declarations for RabbitAdmin's connection listener, without connecting during bean initialization. */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(RabbitTopologyConfiguration.TopologyProperties.class)
 public class RabbitTopologyConfiguration {
@@ -27,12 +25,6 @@ public class RabbitTopologyConfiguration {
     Declarables eventsTopology(TopologyProperties properties) {
         return topology(properties.eventsQueue(), properties.eventsDeadLetterExchange(),
                 properties.eventsDeadLetterQueue(), properties.deliveryLimit());
-    }
-
-    @Bean
-    SmartInitializingSingleton declareRabbitTopology(AmqpAdmin admin) {
-        // Without this, RabbitAdmin normally waits for the first AMQP connection.
-        return admin::initialize;
     }
 
     private static Declarables topology(String queueName, String exchangeName, String deadLetterQueueName,
