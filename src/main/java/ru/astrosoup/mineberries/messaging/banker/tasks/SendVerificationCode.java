@@ -1,5 +1,6 @@
 package ru.astrosoup.mineberries.messaging.banker.tasks;
 
+import java.time.Instant;
 import java.util.UUID;
 
 import lombok.Getter;
@@ -20,14 +21,22 @@ import ru.astrosoup.mineberries.messaging.common.domain.DomainPreconditions;
 public class SendVerificationCode extends AbstractTask<VerificationCodeDeliveryResult> {
     @Property private final String nickname;
     @Property private final String code;
+    private final Instant deadline;
 
     public SendVerificationCode(String nickname, String code) {
         this(UUID.randomUUID(), nickname, code);
     }
 
     public SendVerificationCode(UUID id, String nickname, String code) {
+        this(id, nickname, code, null);
+    }
+
+    public SendVerificationCode(UUID id, String nickname, String code, Instant deadline) {
         super(id);
         this.nickname = DomainPreconditions.nickname(nickname, "nickname");
         this.code = DomainPreconditions.text(code, "code");
+        this.deadline = deadline;
     }
+
+    @Override public Instant expiresAt() { return deadline; }
 }

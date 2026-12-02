@@ -20,3 +20,12 @@ databaseChangeLog:
   - include:
       file: changes/07-task-deadlines.sql
       relativeToChangelogFile: true
+  - include:
+      file: changes/08-account-auth.sql
+      relativeToChangelogFile: true
+  - include:
+      file: changes/09-challenge-lifetime.sql
+      relativeToChangelogFile: true
+  - include:
+      file: changes/10-deletion-obligations.sql
+      relativeToChangelogFile: true

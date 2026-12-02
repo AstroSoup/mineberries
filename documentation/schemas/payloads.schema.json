@@ -9,7 +9,10 @@
       "required": ["nickname", "code"],
       "properties": {
         "nickname": { "$ref": "common.schema.json#/$defs/nickname" },
-        "code": { "$ref": "common.schema.json#/$defs/nonBlank" }
+        "code": {
+          "$ref": "common.schema.json#/$defs/nonBlank",
+          "description": "Deliver verbatim. Account challenges produced by A use six ASCII digits and can start with zero."
+        }
       },
       "additionalProperties": true
     },

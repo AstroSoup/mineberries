@@ -20,9 +20,15 @@ import tools.jackson.databind.ObjectMapper;
 /** Spring configuration for the messaging registries, codec, and task manager. */
 @Configuration
 public class MessagingConfig {
-    @Bean ResultMetaRegistry resultMetaRegistry() { return new ResultMetaRegistry("ru.astrosoup.mineberries"); }
+    private static final String[] TASK_PACKAGES = {
+            "ru.astrosoup.mineberries.messaging.banker",
+            "ru.astrosoup.mineberries.messaging.courier",
+            "ru.astrosoup.mineberries.messaging.supervisor"
+    };
 
-    @Bean TaskMetaRegistry taskMetaRegistry(ResultMetaRegistry results) { return new TaskMetaRegistry(results, "ru.astrosoup.mineberries"); }
+    @Bean ResultMetaRegistry resultMetaRegistry() { return new ResultMetaRegistry(TASK_PACKAGES); }
+
+    @Bean TaskMetaRegistry taskMetaRegistry(ResultMetaRegistry results) { return new TaskMetaRegistry(results, TASK_PACKAGES); }
 
     @Bean TaskCodec taskCodec(TaskMetaRegistry registry, ResultMetaRegistry results) { return new TaskCodec(registry, results, TaskCodec.defaultMapper()); }
     @Bean Clock taskClock() { return Clock.systemUTC(); }

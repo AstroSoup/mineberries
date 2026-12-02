@@ -69,12 +69,17 @@ Spring's relaxed binding maps the following environment variables from `.env`:
 | `SPRING_RABBITMQ_USERNAME` | `spring.rabbitmq.username` |
 | `SPRING_RABBITMQ_PASSWORD` | `spring.rabbitmq.password` |
 | `SPRING_RABBITMQ_VIRTUAL_HOST` | `spring.rabbitmq.virtual-host` |
+| `MINEBERRIES_AUTH_OTP_KEY` | `mineberries.auth.otp-key` (required; generate with `openssl rand -base64 32`) |
 
 The `SPRING_*` values point at the app database and app RabbitMQ user. They are
 listed explicitly in `.env.example`; keep them consistent with the corresponding
 `APP_DB_*` and `RABBITMQ_APP_*` stack values. If you run Spring from your IDE,
 export the variables first (for example `set -a; . ./.env; set +a`) or configure
 the equivalent run-configuration environment.
+
+The [account API guide](documentation/account-api.md) covers HTTPS cookies,
+CSRF, registration, and self-service account changes. Service A publishes OpenAPI
+at `/v3/api-docs` (JSON) and `/v3/api-docs.yaml` (YAML).
 
 ### How service B reads configuration
 

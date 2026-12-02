@@ -38,7 +38,7 @@ record TaskDeadlines(Clock clock, Duration codeBuffer, Duration paymentBuffer, D
 
     Submission atSubmission(AbstractTask<?> task, MessageDto dto) {
         if (task instanceof SendVerificationCode) {
-            var deadline = now().plus(Duration.ofMinutes(2));
+            var deadline = task.expiresAt() == null ? now().plus(Duration.ofMinutes(2)) : task.expiresAt();
             return new Submission(withExpiry(dto, deadline), deadline, null);
         }
         if (task instanceof CollectPayment payment) {

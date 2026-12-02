@@ -200,7 +200,9 @@ identifies the task and therefore the expected result.
 Payload details:
 
 - `banker.send_verification_code` carries the player's `nickname` and the one-time
-  `code` to deliver. Code generation, purpose, validation, and expiry belong to A.
+  `code` to deliver as a string. A's account challenges produce six ASCII digits
+  and preserve leading zeros. Code generation, purpose, validation, and expiry
+  belong to A; the existing v1 wire type is unchanged.
 - `banker.collect_payment` asks `payerNickname` for `amount` and waits at most
   `timeoutSeconds` for the transfer. The business operation behind the payment is tracked
   by A, not carried in the task. The product deadline is 15 minutes, so A sets
@@ -366,6 +368,10 @@ arrives is not used for this decision. A result stamped after the buffered
 deadline still completes the task, sets `completed_late`, and publishes
 `LateTaskCompletion` as a local application event after commit. The flag is
 durable; the application event is not replayed on restart.
+
+The code buffer only applies to delivery tracking. A's account challenge stops
+accepting codes at `expiresAt`; an acknowledgement does not open or extend that
+window. A valid code can be entered before A records a delivery acknowledgement.
 
 For a timed task still active past its buffered deadline, A requests cancellation.
 If there is no further applied event within the configurable cancellation grace
