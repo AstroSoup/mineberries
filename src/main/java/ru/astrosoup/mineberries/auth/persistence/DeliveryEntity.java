@@ -13,6 +13,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import ru.astrosoup.mineberries.auth.model.DeliveryState;
 
+/** Links one code issue to its banker task and records attempts and delivery state. */
 @Entity(name = "AuthDelivery")
 @Table(name = "auth_verification_delivery")
 class DeliveryEntity {

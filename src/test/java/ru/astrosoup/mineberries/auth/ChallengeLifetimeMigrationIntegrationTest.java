@@ -17,6 +17,7 @@ import liquibase.resource.ClassLoaderResourceAccessor;
 import org.junit.jupiter.api.Test;
 import ru.astrosoup.mineberries.integration.AbstractIntegrationTest;
 
+/** Verifies that the challenge-lifetime migration preserves already issued code windows. */
 class ChallengeLifetimeMigrationIntegrationTest extends AbstractIntegrationTest {
     private static final OffsetDateTime CREATED = OffsetDateTime.ofInstant(
             Instant.parse("2026-11-19T10:15:30Z"), ZoneOffset.UTC);

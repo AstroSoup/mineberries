@@ -32,6 +32,11 @@ import ru.astrosoup.mineberries.messaging.common.TaskManager;
 
 import static ru.astrosoup.mineberries.auth.config.AuthSettings.CODE_LIFETIME;
 
+/**
+ * Issues and verifies codes for a fixed account action. Each dispatch is submitted in the
+ * challenge transaction, and a valid code is consumed atomically with the account change.
+ * Code and challenge expiry are independent of delivery acknowledgement.
+ */
 @Service
 @Slf4j
 public class Challenges {
@@ -281,10 +286,31 @@ public class Challenges {
         return challenge.secretsClearedAt() != null || !now.isBefore(challenge.expiresAt());
     }
 
+    /**
+     * Verification status of the challenge. {@code EXPIRED} means the current code expired;
+     * {@code CHALLENGE_EXPIRED} means the saved request itself can no longer be resumed.
+     */
     public enum Status { OPEN, EXPIRED, CHALLENGE_EXPIRED, ATTEMPTS_EXHAUSTED, CONSUMED }
 
+    /**
+     * Public challenge state without the OTP, verifier, or proposed credentials.
+     *
+     * @param id challenge identifier
+     * @param action saved account action
+     * @param expiresAt deadline for entering the current code
+     * @param challengeExpiresAt fixed deadline for the saved request
+     * @param resendAvailableAt time the recipient cooldown ends, subject to challenge expiry
+     * @param status current verification status
+     * @param deliveryStatus state of the latest banker dispatch
+     */
     public record ChallengeView(UUID id, ChallengeAction action, Instant expiresAt, Instant challengeExpiresAt,
                                 Instant resendAvailableAt, Status status, DeliveryState deliveryStatus) {}
 
+    /**
+     * Result of consuming a challenge and applying its saved change.
+     *
+     * @param action account operation that was applied
+     * @param issued session created by registration, or {@code null} for other actions
+     */
     public record Confirmation(ChallengeAction action, Sessions.Issued issued) {}
 }

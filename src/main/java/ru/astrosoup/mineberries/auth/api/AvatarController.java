@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 import ru.astrosoup.mineberries.auth.model.SessionIdentity;
 import ru.astrosoup.mineberries.auth.service.AccountAvatar;
 
+/** Exposes read, replace, and remove operations for the signed-in account's picture. */
 @RestController
 @RequestMapping("/account/avatar")
 @Tag(name = "Own account")

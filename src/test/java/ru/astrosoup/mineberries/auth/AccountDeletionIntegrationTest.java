@@ -15,6 +15,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.ResultActions;
 
+/** Verifies that unresolved obligations block deletion without consuming the code or revoking the session. */
 class AccountDeletionIntegrationTest extends AbstractAuthIntegrationTest {
     private static final Map<String, String> DELETE = Map.of("action", "DELETE_ACCOUNT");
 
@@ -171,5 +172,6 @@ class AccountDeletionIntegrationTest extends AbstractAuthIntegrationTest {
                 .param(order).update();
     }
 
+    /** Registered order participant and the browser authenticated as that account. */
     private record Party(long id, String nickname, Browser browser) {}
 }

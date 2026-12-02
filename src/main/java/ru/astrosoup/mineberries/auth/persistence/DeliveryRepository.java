@@ -9,6 +9,7 @@ import jakarta.persistence.PersistenceContext;
 import org.springframework.stereotype.Repository;
 import ru.astrosoup.mineberries.auth.model.DeliveryState;
 
+/** Stores code verifiers, tracks attempts and delivery, and preserves each banker task's challenge link. */
 @Repository
 public class DeliveryRepository {
     @PersistenceContext
@@ -66,6 +67,16 @@ public class DeliveryRepository {
                 .setParameter("tid", taskId).executeUpdate();
     }
 
+    /**
+     * Internal snapshot of the latest code issue for a challenge.
+     *
+     * @param taskId banker task identifier
+     * @param codeHash keyed verifier, or {@code null} if the code was cleared
+     * @param attempts recorded incorrect attempts for this code
+     * @param state delivery state, independent of code validity
+     * @param issuedAt when this code was issued
+     * @param expiresAt code-entry deadline stored on the linked task
+     */
     public record Delivery(UUID taskId, byte[] codeHash, int attempts, DeliveryState state, Instant issuedAt,
                            Instant expiresAt) {}
 }

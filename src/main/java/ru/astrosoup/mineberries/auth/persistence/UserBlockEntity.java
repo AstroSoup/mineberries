@@ -8,6 +8,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import org.hibernate.annotations.Immutable;
 
+/** Read-only view of account blocks used to exclude accounts whose block has not been lifted. */
 @Immutable
 @Entity(name = "AuthUserBlock")
 @Table(name = "user_block")

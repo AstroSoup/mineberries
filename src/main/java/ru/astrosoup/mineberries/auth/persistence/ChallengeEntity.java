@@ -12,6 +12,7 @@ import jakarta.persistence.Table;
 import org.hibernate.annotations.DynamicUpdate;
 import ru.astrosoup.mineberries.auth.model.ChallengeAction;
 
+/** Stores a requested account change, its owner binding, and its independent challenge deadline. */
 @DynamicUpdate
 @Entity(name = "AuthChallenge")
 @Table(name = "auth_challenge")

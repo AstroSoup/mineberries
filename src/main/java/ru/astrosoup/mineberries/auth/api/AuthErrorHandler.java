@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import ru.astrosoup.mineberries.auth.service.AuthProblem;
 
+/** Converts auth failures to HTTP problem details without exposing credentials or exception payloads. */
 @RestControllerAdvice(assignableTypes = {AuthController.class, AvatarController.class})
 @Slf4j
 class AuthErrorHandler {

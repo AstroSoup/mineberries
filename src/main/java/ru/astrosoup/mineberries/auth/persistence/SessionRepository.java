@@ -12,6 +12,7 @@ import ru.astrosoup.mineberries.auth.model.SessionIdentity;
 
 import static ru.astrosoup.mineberries.auth.persistence.SessionEntity.utc;
 
+/** Finds live sessions for active accounts and persists individual or account-wide revocation. */
 @Repository
 public class SessionRepository {
     static final String LIVE_SESSION = "s.revokedAt IS NULL AND s.expiresAt > :now";

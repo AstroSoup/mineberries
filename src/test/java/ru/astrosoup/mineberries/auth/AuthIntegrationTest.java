@@ -45,6 +45,7 @@ import ru.astrosoup.mineberries.messaging.common.codec.TaskCodec;
 import ru.astrosoup.mineberries.messaging.support.InMemoryBroker;
 import ru.astrosoup.mineberries.messaging.tasks.TaskRepository;
 
+/** Verifies auth REST flows, authorization, and durable banker delivery handling with the default settings. */
 class AuthIntegrationTest extends AbstractAuthIntegrationTest {
     @Autowired TaskRepository taskRows;
     @Autowired TaskCodec codec;
@@ -627,5 +628,6 @@ class AuthIntegrationTest extends AbstractAuthIntegrationTest {
                 .query(Long.class).single());
     }
 
+    /** Counts durable banker submissions and outbox rows for detecting unintended dispatches. */
     private record BankerWork(long tasks, long outboxRows) {}
 }

@@ -5,6 +5,7 @@ import jakarta.persistence.PersistenceContext;
 import org.springframework.stereotype.Repository;
 import ru.astrosoup.mineberries.auth.model.Avatar;
 
+/** Reads and writes normalized account pictures. Callers hold the account lock for mutations. */
 @Repository
 public class AvatarRepository {
     @PersistenceContext

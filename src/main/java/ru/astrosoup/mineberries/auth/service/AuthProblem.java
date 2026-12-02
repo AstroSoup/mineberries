@@ -4,6 +4,7 @@ import java.util.List;
 
 import org.springframework.http.HttpStatus;
 
+/** Expected auth failure with an HTTP status, a stable public error code, and an optional retry delay. */
 public class AuthProblem extends RuntimeException {
     private final HttpStatus status;
     private final String code;
@@ -40,6 +41,7 @@ public class AuthProblem extends RuntimeException {
         return new AuthProblem(HttpStatus.NOT_FOUND, "not_found");
     }
 
+    /** Blocks deletion and exposes obligation categories without underlying business records. */
     public static final class UnresolvedObligations extends AuthProblem {
         private final List<String> obligations;
 

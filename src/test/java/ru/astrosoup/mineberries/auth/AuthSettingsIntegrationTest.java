@@ -16,6 +16,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 
+/** Verifies that non-default OTP timing and attempt settings are enforced by the REST API. */
 @TestPropertySource(properties = {
         "mineberries.auth.attempt-limit=2",
         "mineberries.auth.resend-cooldown=7s",

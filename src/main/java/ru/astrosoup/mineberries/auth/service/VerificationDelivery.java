@@ -9,7 +9,10 @@ import ru.astrosoup.mineberries.auth.persistence.DeliveryRepository;
 import ru.astrosoup.mineberries.messaging.banker.tasks.SendVerificationCode;
 import ru.astrosoup.mineberries.messaging.common.TaskManager;
 
-/** The auth module owns terminal delivery handling, including replay on restart. */
+/**
+ * Owns terminal banker delivery handling, including replay on restart.
+ * Records delivery outcomes in the same transaction that marks the task processed.
+ */
 @Component
 @Slf4j
 public class VerificationDelivery {

@@ -10,6 +10,10 @@ import ru.astrosoup.mineberries.auth.model.SessionIdentity;
 
 import static ru.astrosoup.mineberries.auth.persistence.SessionEntity.utc;
 
+/**
+ * Looks up active accounts, checks self-service permissions, and persists credential changes.
+ * The application layer uses pessimistic account locks to serialize changes to the same account.
+ */
 @Repository
 public class AccountRepository {
     static final String ACTIVE = """
@@ -101,6 +105,14 @@ public class AccountRepository {
         return account == null ? null : new Account(account.id, account.nickname, account.passwordHash, account.authRevision);
     }
 
+    /**
+     * Internal snapshot of an account's credentials and revision, not a REST response.
+     *
+     * @param id account identifier
+     * @param nickname current Minecraft nickname
+     * @param passwordHash stored platform password hash
+     * @param revision credential revision used to detect stale challenges
+     */
     public record Account(long id, String nickname, String passwordHash, long revision) {
         @Override public String toString() { return "Account[" + id + "]"; }
     }

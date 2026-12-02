@@ -13,6 +13,7 @@ import ru.astrosoup.mineberries.auth.model.SessionIdentity;
 import ru.astrosoup.mineberries.auth.persistence.AccountRepository;
 import ru.astrosoup.mineberries.auth.persistence.SessionRepository;
 
+/** Handles password-only login, cookie token authentication, and session inspection and revocation. */
 @Service
 public class Sessions {
     private static final Pattern NICKNAME = Pattern.compile("[A-Za-z0-9_]{3,16}");
@@ -98,8 +99,21 @@ public class Sessions {
         if (password == null || password.isBlank() || password.length() > 1024) throw AuthProblem.invalidRequest();
     }
 
+    /**
+     * Public metadata for the current session, without its token.
+     *
+     * @param userId session owner's account identifier
+     * @param nickname session owner's current nickname
+     * @param expiresAt instant at or after which the session no longer authenticates
+     */
     public record SessionView(long userId, String nickname, Instant expiresAt) {}
 
+    /**
+     * Newly issued credentials passed to the HTTP layer to set the cookie.
+     *
+     * @param token bearer token for the cookie only, never for JSON responses or logging
+     * @param view public session metadata
+     */
     public record Issued(String token, SessionView view) {
         @Override public String toString() { return "IssuedSession"; }
     }

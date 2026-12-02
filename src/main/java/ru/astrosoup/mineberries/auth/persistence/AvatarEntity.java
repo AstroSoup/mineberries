@@ -6,6 +6,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import ru.astrosoup.mineberries.auth.model.Avatar;
 
+/** Database mapping for the picture stored under a single account ID. */
 @Entity(name = "AuthAvatar")
 @Table(name = "account_avatar")
 class AvatarEntity {

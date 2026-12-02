@@ -1,5 +1,6 @@
 package ru.astrosoup.mineberries.auth.model;
 
+/** Account actions that require an OTP, with the self-service permission each action needs. */
 public enum ChallengeAction {
     REGISTER(null),
     CHANGE_NICKNAME("profile.edit_own"),

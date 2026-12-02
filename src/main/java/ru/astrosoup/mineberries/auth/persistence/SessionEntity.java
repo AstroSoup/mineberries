@@ -10,6 +10,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
+/** Database mapping for a revocable session; only the token digest is stored. */
 @Entity(name = "AuthSession")
 @Table(name = "session")
 class SessionEntity {

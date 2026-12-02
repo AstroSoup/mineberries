@@ -17,6 +17,10 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.Pbkdf2PasswordEncoder;
 import org.springframework.stereotype.Component;
 
+/**
+ * Generates session tokens and six-digit OTPs, and computes their stored verifiers.
+ * Passwords use salted PBKDF2; OTP verifiers use a keyed digest bound to the challenge ID.
+ */
 @Component
 public class AuthSecrets {
     private static final Pattern ENCODED_PASSWORD = Pattern.compile("\\{pbkdf2-v58}[0-9a-f]{96}");

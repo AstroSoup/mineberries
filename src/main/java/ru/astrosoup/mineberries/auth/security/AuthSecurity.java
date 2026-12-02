@@ -33,6 +33,7 @@ import static ru.astrosoup.mineberries.auth.security.AuthCookies.CSRF_HEADER;
 import static ru.astrosoup.mineberries.auth.security.AuthCookies.SESSION_COOKIE;
 import static ru.astrosoup.mineberries.auth.security.AuthCookies.cookie;
 
+/** Configures cookie-based authentication, header-based CSRF checks, and route access rules. */
 @Configuration
 @EnableConfigurationProperties(AuthSettings.class)
 @Slf4j
@@ -96,6 +97,7 @@ class AuthSecurity {
         response.getWriter().write("{\"status\":" + status + ",\"code\":\"" + code + "\"}");
     }
 
+    /** Resolves a live session cookie to a principal without putting the token in the security context. */
     private static final class SessionCookieFilter extends OncePerRequestFilter {
         private final Sessions sessions;
 

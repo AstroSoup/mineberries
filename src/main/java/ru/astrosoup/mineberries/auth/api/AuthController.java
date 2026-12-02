@@ -41,6 +41,7 @@ import static ru.astrosoup.mineberries.auth.security.AuthCookies.SESSION_COOKIE;
 import static ru.astrosoup.mineberries.auth.security.AuthCookies.cookie;
 import static ru.astrosoup.mineberries.auth.security.AuthCookies.setSessionCookie;
 
+/** Exposes CSRF initialization, password sessions, and OTP challenge resources. */
 @RestController
 @RequestMapping("/auth")
 @Tag(name = "Authentication")
@@ -197,17 +198,20 @@ class AuthController {
         csrfTokens.saveToken(null, request, response);
     }
 
+    /** Platform credentials for a password-only login. */
     record Login(@Schema(pattern = "^[A-Za-z0-9_]{3,16}$") String nickname,
                  @Schema(format = "password", accessMode = Schema.AccessMode.WRITE_ONLY) String password) {
         @Override public String toString() { return "LoginRequest"; }
     }
 
+    /** Requested account action and the proposed values, when that action needs them. */
     record CreateChallenge(@Schema(requiredMode = Schema.RequiredMode.REQUIRED) ChallengeAction action,
                            @Schema(pattern = "^[A-Za-z0-9_]{3,16}$") String nickname,
                            @Schema(format = "password", accessMode = Schema.AccessMode.WRITE_ONLY) String password) {
         @Override public String toString() { return "CreateChallengeRequest"; }
     }
 
+    /** Accepts a JSON string so six-digit codes retain leading zeros and numbers are rejected. */
     record Confirm(@Schema(type = "string", pattern = "^[0-9]{6}$", requiredMode = Schema.RequiredMode.REQUIRED,
             accessMode = Schema.AccessMode.WRITE_ONLY) JsonNode code) {
         @Override public String toString() { return "ConfirmChallengeRequest"; }

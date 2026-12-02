@@ -5,6 +5,14 @@ import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
+/**
+ * Configures session duration, challenge lifetime, and per-code verification limits.
+ *
+ * @param sessionLifetime time before a newly issued session expires
+ * @param challengeLifetime fixed time during which a new challenge can be used or resent
+ * @param resendCooldown minimum interval between code dispatches to the same recipient
+ * @param attemptLimit maximum number of incorrect attempts per issued code
+ */
 @ConfigurationProperties("mineberries.auth")
 public record AuthSettings(@DefaultValue("24h") Duration sessionLifetime,
                            @DefaultValue("1h") Duration challengeLifetime,

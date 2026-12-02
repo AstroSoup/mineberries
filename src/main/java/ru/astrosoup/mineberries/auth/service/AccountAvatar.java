@@ -14,6 +14,7 @@ import ru.astrosoup.mineberries.auth.model.Avatar;
 import ru.astrosoup.mineberries.auth.model.SessionIdentity;
 import ru.astrosoup.mineberries.auth.persistence.AvatarRepository;
 
+/** Authorizes picture-only changes without OTP and validates and re-encodes uploaded images. */
 @Service
 public class AccountAvatar {
     public static final int MAX_BYTES = 2 * 1024 * 1024;

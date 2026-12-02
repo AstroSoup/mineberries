@@ -46,6 +46,7 @@ import ru.astrosoup.mineberries.integration.AbstractIntegrationTest;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+/** Shared auth integration fixture with isolated PostgreSQL schemas, RabbitMQ queues, and a test clock. */
 @SpringBootTest(properties = {
         "mineberries.auth.otp-key=Q0FOTk9UX1VTRV9USGlTX1RFU1RfT05MWV9LRVkhISE=",
         "mineberries.outbox.relay.interval=100ms",
@@ -208,8 +209,10 @@ abstract class AbstractAuthIntegrationTest extends AbstractIntegrationTest {
                 .digest(token.getBytes(StandardCharsets.UTF_8)));
     }
 
+    /** Test peer's view of a dispatched banker task and its wire code. */
     record Dispatch(UUID task, String code) {}
 
+    /** Mock MVC client that keeps the session and CSRF cookies for a single browser. */
     final class Browser {
         private Cookie csrf;
         private Cookie session;
@@ -245,11 +248,13 @@ abstract class AbstractAuthIntegrationTest extends AbstractIntegrationTest {
         }
     }
 
+    /** Supplies a controllable clock for auth and messaging deadline checks. */
     @TestConfiguration
     static class TestClockConfiguration {
         @Bean @Primary AdjustableClock adjustableClock() { return new AdjustableClock(); }
     }
 
+    /** UTC clock that tests can advance without sleeping. */
     static final class AdjustableClock extends Clock {
         private final AtomicReference<Instant> now = new AtomicReference<>(START);
 

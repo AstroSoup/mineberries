@@ -10,6 +10,10 @@ import jakarta.persistence.PersistenceContext;
 import org.springframework.stereotype.Repository;
 import ru.astrosoup.mineberries.auth.model.ChallengeAction;
 
+/**
+ * Stores OTP challenges and coordinates row locks for confirmation, resend, and cleanup.
+ * Recipient locks serialize code issuance even when there is no previous dispatch to lock.
+ */
 @Repository
 public class ChallengeRepository {
     @PersistenceContext
@@ -69,6 +73,21 @@ public class ChallengeRepository {
                 """).setParameter("ids", ids).setParameter("now", now).executeUpdate();
     }
 
+    /**
+     * Internal challenge data. Registration uses a browser binding; self-service uses an account
+     * and credential revision. This snapshot can contain a pending password hash.
+     *
+     * @param id stable challenge identifier
+     * @param action account operation authorized by this challenge
+     * @param userId owning account, or {@code null} for registration
+     * @param revision owner's credential revision, or {@code null} for registration
+     * @param browserHash registration browser binding, or {@code null} for self-service
+     * @param recipient Minecraft nickname to receive the code
+     * @param pendingPassword password hash awaiting confirmation, if applicable and still retained
+     * @param expiresAt fixed challenge deadline, distinct from any issued code's deadline
+     * @param usedAt when the challenge was consumed, or {@code null}
+     * @param secretsClearedAt when expiry cleanup ran, or {@code null}
+     */
     public record Challenge(UUID id, ChallengeAction action, Long userId, Long revision, byte[] browserHash,
                             String recipient, String pendingPassword, Instant expiresAt, Instant usedAt,
                             Instant secretsClearedAt) {

@@ -11,6 +11,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import ru.astrosoup.mineberries.auth.security.AuthCookies;
 
+/** Documents the session and CSRF schemes and requires both for avatar writes in OpenAPI. */
 @Configuration
 @SecurityScheme(name = "session", type = SecuritySchemeType.APIKEY, in = SecuritySchemeIn.COOKIE,
         paramName = AuthCookies.SESSION_COOKIE)

@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 
+/** Defines the auth cookie names and writes the secure, host-only session cookie. */
 public final class AuthCookies {
     public static final String SESSION_COOKIE = "__Host-mineberries_session";
     public static final String CSRF_COOKIE = "__Host-mineberries_csrf";
