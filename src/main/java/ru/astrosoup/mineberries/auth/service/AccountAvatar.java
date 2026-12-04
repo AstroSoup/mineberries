@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 import ru.astrosoup.mineberries.auth.model.Avatar;
 import ru.astrosoup.mineberries.auth.model.SessionIdentity;
 import ru.astrosoup.mineberries.auth.persistence.AvatarRepository;
+import ru.astrosoup.mineberries.users.persistence.UserStore;
 
 /** Authorizes picture-only changes without OTP and validates and re-encodes uploaded images. */
 @Service
@@ -21,10 +22,12 @@ public class AccountAvatar {
     private static final int MAX_DIMENSION = 1024;
     private final AvatarRepository avatars;
     private final Sessions sessions;
+    private final UserStore users;
 
-    AccountAvatar(AvatarRepository avatars, Sessions sessions) {
+    AccountAvatar(AvatarRepository avatars, Sessions sessions, UserStore users) {
         this.avatars = avatars;
         this.sessions = sessions;
+        this.users = users;
     }
 
     @Transactional(readOnly = true)
@@ -39,16 +42,20 @@ public class AccountAvatar {
     public void put(SessionIdentity session, String mediaType, byte[] input) {
         var account = sessions.requireAccount(session, "profile.edit_own", true);
         avatars.put(account.id(), normalize(mediaType, input));
+        users.notify(account.id(), "SYSTEM", "You updated your picture");
     }
 
     @Transactional
     public void delete(SessionIdentity session) {
         var account = sessions.requireAccount(session, "profile.edit_own", true);
         avatars.delete(account.id());
+        users.notify(account.id(), "SYSTEM", "You removed your picture");
     }
 
-    private static Avatar normalize(String mediaType, byte[] input) {
+    /** Validates and strips metadata using the same policy for self-service and admin uploads. */
+    public static Avatar normalize(String mediaType, byte[] input) {
         if (input.length > MAX_BYTES) throw new AuthProblem(HttpStatus.CONTENT_TOO_LARGE, "avatar_too_large");
+        if (!"image/png".equals(mediaType) && !"image/jpeg".equals(mediaType)) throw invalidAvatar();
         String format = "image/png".equals(mediaType) ? "png" : "jpeg";
         try (var inputStream = new MemoryCacheImageInputStream(new ByteArrayInputStream(input))) {
             var readers = ImageIO.getImageReaders(inputStream);

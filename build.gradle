@@ -54,3 +54,10 @@ tasks.named('processResources') {
         into 'messaging/schemas'
     }
 }
+
+tasks.named('processTestResources') {
+    from('documentation/schemas') {
+        include 'task.schema.json', 'cancel.schema.json'
+        into 'messaging/schemas'
+    }
+}

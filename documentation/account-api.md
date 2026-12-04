@@ -20,7 +20,7 @@ banker only delivers challenge codes using the existing RabbitMQ contract.
 | Action | Fields | Delivery recipient |
 | --- | --- | --- |
 | `REGISTER` | `nickname`, `password` | Requested nickname |
-| `CHANGE_NICKNAME` | `nickname` | New nickname, to prove control of that identity |
+| `CHANGE_NICKNAME` | `nickname` | Current nickname first; then the requested nickname if it is a different game identity |
 | `CHANGE_PASSWORD` | `password` | Current nickname |
 | `DELETE_ACCOUNT` | none | Current nickname |
 
@@ -28,8 +28,8 @@ Registration is bound to the initiating browser's CSRF cookie; account
 challenges are bound to the signed-in account and its credential revision.
 Each action is immutable after creation. Account operations check the owner's
 current session, active/unblocked status and `profile.edit_own` or
-`profile.delete_own` permission. New registrations receive only the
-`ACCOUNT_SELF_SERVICE` role.
+`profile.delete_own` permission. New registrations receive `ACCOUNT_SELF_SERVICE`,
+`BUYER`, and `SELLER`; registration never grants an administrative role.
 
 `GET /auth/challenges/{id}` reports status and delivery status without secrets.
 `expiresAt` is the current code's deadline; `challengeExpiresAt` is the fixed
@@ -50,7 +50,13 @@ covers both resends and fresh challenges; a cooldown response is `429` with
 exactly six ASCII digits. The window ends at `expiresAt`, regardless of delivery
 status. An accepted code is consumed in the same transaction as the change.
 Registration returns `200` and a new session; other confirmations return
-`204`. Password changes and account deletion revoke all sessions. Account
+`204` when complete. A rename to a different case-insensitive nickname returns
+`202` after the first code with `proof: "NEW_NICKNAME"` on the same challenge.
+No profile change has occurred yet: enter the new code at the same confirm
+route. The first code has been consumed and the second has its own two-minute
+window. Case-only renames prove the current identity with one code.
+Pre-upgrade pending renames are stale and must be started again.
+Password changes and account deletion revoke all sessions. Account
 deletion is soft deletion to preserve business references; the nickname is
 available for reuse and the deleted account no longer has a usable password or
 picture. Expired, stale, and already consumed challenges return `410`.
@@ -66,6 +72,7 @@ categories, not sensitive details:
 | `active_deliveries` | A courier task for one of those orders is assigned, accepted, or picked up. |
 | `cargo_recovery` | An incident for one of those orders is open or recovering. |
 | `frozen_payments` | A payment by the account or for one of its orders has not been released or refunded. |
+| `unreconciled_collection` | A collection is still pending, its outcome is uncertain, or an out-of-window transfer needs review. |
 | `open_disputes` | A dispute opened by the account or for one of its orders is open or in review. |
 | `unpaid_payouts` | A seller payout is pending or failed without settlement. |
 | `pending_compensation` | Compensation owed to the account is pending. |
@@ -95,13 +102,15 @@ require `profile.edit_own`.
 | `mineberries.auth.otp-key` | Required Base64 secret of at least 32 bytes; retain across restarts |
 | `mineberries.auth.cleanup.cron` | Every minute in UTC; set to `-` to disable the cleanup job, not expiry checks |
 
-Challenge deadlines are stored at creation, so a configuration change only
+Challenge deadlines are stored at creation (a two-step rename has at least two
+code windows plus the configured cooldown). A configuration change only
 affects new challenges. Upgrade migration `09-challenge-lifetime.sql` applies
 the default to existing challenges without shortening an already issued code.
 The cleanup job clears the pending password hash and OTP verifiers from
 expired, unconfirmed challenges in batches. It leaves challenge and delivery
-metadata, task links, and outbox rows intact for delivery tracking and restart
-recovery.
+metadata and task IDs intact. The code deadline is also saved on the delivery
+record, so evidence of code issuance and its deadline survives independent
+task/outbox retention.
 
 Passwords use salted PBKDF2. There are no real legacy accounts to enroll;
 draft fixture placeholders cannot be used to log in and fresh deployments do
@@ -130,7 +139,7 @@ database transaction.
 - Live OTP delivery requires a Service B consumer for `banker.send_verification_code`.
   This repository's Service A tests hand-publish peer events; Service A does
   not simulate delivery in production.
-- This API does not settle blocked obligations or grant marketplace roles.
+- This API does not settle blocked obligations; role administration is a separate resource.
   The business schema models refund completion as the `FROZEN` to `REFUNDED`
   transition; this API does not simulate refunds or add a new refund state.
 - Hard deletion of retained, non-secret challenge history and retention of

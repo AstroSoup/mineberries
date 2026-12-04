@@ -52,7 +52,7 @@ class AuthSecurity {
     @Order(1)
     SecurityFilterChain accountSecurity(HttpSecurity http, CookieCsrfTokenRepository csrf, Sessions sessions)
             throws Exception {
-        return http.securityMatcher("/auth/**", "/account/**")
+        return http.securityMatcher("/auth/**", "/account/**", "/orders/**", "/disputes/**", "/admin/**")
                 .sessionManagement(config -> config.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .requestCache(config -> config.disable())
                 .csrf(config -> config.csrfTokenRepository(csrf)
@@ -74,6 +74,20 @@ class AuthSecurity {
                         .requestMatchers(HttpMethod.DELETE, "/auth/session").permitAll()
                         .requestMatchers(HttpMethod.GET, "/auth/session").authenticated()
                         .requestMatchers("/account/**").authenticated()
+                        .requestMatchers("/admin/users/**", "/admin/roles/**", "/admin/permissions", "/admin/catalog/**",
+                                "/admin/warehouses/**", "/admin/couriers/**", "/admin/disputes/**", "/admin/incidents/**",
+                                "/admin/notifications/**", "/admin/logs", "/orders/{orderId}/disputes", "/disputes/**").authenticated()
+                        .requestMatchers(HttpMethod.GET,
+                                "/orders", "/orders/{orderId}", "/orders/{orderId}/history",
+                                "/admin/orders", "/admin/orders/{orderId}", "/admin/orders/{orderId}/history",
+                                "/orders/{orderId}/payment", "/admin/orders/{orderId}/payment")
+                        .authenticated()
+                        .requestMatchers(HttpMethod.GET, "/orders/{orderId}/tracking", "/admin/orders/{orderId}/tracking",
+                                "/admin/orders/{orderId}/logistics").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/orders", "/orders/{orderId}/cancel",
+                                "/admin/orders/{orderId}/parcel/release").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/orders/{orderId}/offer", "/orders/{orderId}/receipt",
+                                "/admin/orders/{orderId}/force-completion").authenticated()
                         .anyRequest().denyAll())
                 .build();
     }
@@ -85,7 +99,7 @@ class AuthSecurity {
                 .requestCache(config -> config.disable())
                 .logout(config -> config.disable())
                 .authorizeHttpRequests(config -> config
-                        .requestMatchers(HttpMethod.GET, "/v3/api-docs", "/v3/api-docs.yaml", "/actuator/health").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/v3/api-docs", "/v3/api-docs.yaml", "/actuator/health", "/catalog/**").permitAll()
                         .anyRequest().denyAll())
                 .build();
     }

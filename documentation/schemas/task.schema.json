@@ -20,9 +20,14 @@
         "banker.collect_payment",
         "banker.send_payment",
         "supervisor.run_inventory",
+        "supervisor.reserve_parcel_point",
+        "supervisor.release_parcel_point",
         "supervisor.load_courier_parcel",
         "supervisor.unload_courier_parcel",
-        "courier.deliver_order"
+        "courier.deliver_order",
+        "courier.transport_parcel",
+        "courier.manage_registration",
+        "courier.inspect_registry"
       ]
     },
     "schemaVersion": {
@@ -66,6 +71,18 @@
     },
     {
       "properties": {
+        "type": { "const": "supervisor.reserve_parcel_point" },
+        "payload": { "$ref": "payloads.schema.json#/$defs/supervisorReserveParcelPointTask" }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "supervisor.release_parcel_point" },
+        "payload": { "$ref": "payloads.schema.json#/$defs/parcelPointReleased" }
+      }
+    },
+    {
+      "properties": {
         "type": { "const": "supervisor.load_courier_parcel" },
         "payload": { "$ref": "payloads.schema.json#/$defs/supervisorLoadCourierParcelTask" }
       }
@@ -80,6 +97,24 @@
       "properties": {
         "type": { "const": "courier.deliver_order" },
         "payload": { "$ref": "payloads.schema.json#/$defs/courierDeliverOrderTask" }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "courier.transport_parcel" },
+        "payload": { "$ref": "payloads.schema.json#/$defs/transportParcelTask" }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "courier.manage_registration" },
+        "payload": { "$ref": "payloads.schema.json#/$defs/manageCourierTask" }
+      }
+    },
+    {
+      "properties": {
+        "type": { "const": "courier.inspect_registry" },
+        "payload": { "type": "object" }
       }
     }
   ]

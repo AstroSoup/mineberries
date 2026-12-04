@@ -106,7 +106,7 @@ class AuthController {
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "Start an account verification challenge with a two-minute code",
             description = "Registration requires an anonymous browser; other actions require a live session and"
-                    + " the relevant self-service permission. CHANGE_NICKNAME sends the code to the new nickname."
+                    + " the relevant self-service permission. CHANGE_NICKNAME proves the current identity first."
                     + " Provide nickname and password for REGISTER, nickname only for CHANGE_NICKNAME,"
                     + " password only for CHANGE_PASSWORD, or neither for DELETE_ACCOUNT."
                     + " DELETE_ACCOUNT is blocked while the account has unresolved obligations.",
@@ -164,8 +164,11 @@ class AuthController {
             description = "Registration starts a session. Account deletion and password changes revoke all sessions."
                     + " Delivery acknowledgement is not required. Deletion obligations are checked again before commit.",
             security = @SecurityRequirement(name = "csrf"))
-    @ApiResponse(responseCode = "200", description = "Registration complete; session created", useReturnTypeSchema = true,
+    @ApiResponse(responseCode = "200", description = "Registration complete; session created",
+            content = @Content(schema = @Schema(implementation = Sessions.SessionView.class)),
             headers = @Header(name = HttpHeaders.SET_COOKIE, description = "Host-only session cookie"))
+    @ApiResponse(responseCode = "202", description = "Current nickname verified; confirm a new code at the same resource",
+            content = @Content(schema = @Schema(implementation = Challenges.ChallengeView.class)))
     @ApiResponse(responseCode = "204", description = "Other account change complete", content = @Content)
     @ApiResponse(responseCode = "400", description = "Invalid request or incorrect code")
     @ApiResponse(responseCode = "403", description = "Missing permission or invalid CSRF token")
@@ -174,11 +177,15 @@ class AuthController {
             + " (listed in obligations)")
     @ApiResponse(responseCode = "410", description = "Code or challenge expired, or challenge consumed or stale")
     @ApiResponse(responseCode = "429", description = "Attempt limit reached; request a resend")
-    Sessions.SessionView confirm(@PathVariable UUID id, @RequestBody Confirm request,
+    Object confirm(@PathVariable UUID id, @RequestBody Confirm request,
                                  @AuthenticationPrincipal SessionIdentity identity,
                                  HttpServletRequest servletRequest, HttpServletResponse response) {
         if (request.code() == null || !request.code().isString()) throw AuthProblem.invalidRequest();
         var result = challenges.confirm(id, request.code().asString(), identity, cookie(servletRequest, CSRF_COOKIE));
+        if (result.next() != null) {
+            response.setStatus(HttpStatus.ACCEPTED.value());
+            return result.next();
+        }
         var issued = result.issued();
         if (issued != null) {
             setSessionCookie(response, issued.token(), settings.sessionLifetime());

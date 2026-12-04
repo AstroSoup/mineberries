@@ -50,9 +50,14 @@
             { "$ref": "payloads.schema.json#/$defs/paymentCollectedResult" },
             { "$ref": "payloads.schema.json#/$defs/paymentSentResult" },
             { "$ref": "payloads.schema.json#/$defs/inventoryReport" },
+            { "$ref": "payloads.schema.json#/$defs/parcelPointReserved" },
+            { "$ref": "payloads.schema.json#/$defs/parcelPointReleased" },
             { "$ref": "payloads.schema.json#/$defs/courierParcelLoadResult" },
             { "$ref": "payloads.schema.json#/$defs/courierParcelUnloadResult" },
-            { "$ref": "payloads.schema.json#/$defs/deliveryResult" }
+            { "$ref": "payloads.schema.json#/$defs/deliveryResult" },
+            { "$ref": "payloads.schema.json#/$defs/parcelTransportResult" },
+            { "$ref": "payloads.schema.json#/$defs/courierRegistrationResult" },
+            { "$ref": "payloads.schema.json#/$defs/courierRegistryResult" }
           ]
         }
       }

@@ -4,6 +4,128 @@
   "title": "Mineberries payloads",
   "description": "Task payloads, completed-result payloads and generic event payloads.",
   "$defs": {
+    "transportParcelTask": {
+      "type": "object",
+      "required": ["orderId", "pickupContainer", "dropoffContainer", "allowFallback"],
+      "properties": {
+        "orderId": { "type": "integer", "minimum": 1 },
+        "pickupContainer": { "$ref": "common.schema.json#/$defs/worldPoint" },
+        "dropoffContainer": { "$ref": "common.schema.json#/$defs/worldPoint" },
+        "allowFallback": { "type": "boolean" }
+      }
+    },
+    "parcelTransportResult": {
+      "type": "object",
+      "required": ["orderId", "courierNickname", "disposition", "reason", "container", "usedFallback",
+        "pickedUpItems", "locatedItems", "finishedAt"],
+      "properties": {
+        "orderId": { "type": "integer", "minimum": 1 },
+        "courierNickname": { "anyOf": [{ "$ref": "common.schema.json#/$defs/nickname" }, { "type": "null" }] },
+        "disposition": { "enum": ["DELIVERED", "EMPTY_PICKUP", "NOT_PICKED_UP", "RETURNED", "LOST", "UNRESOLVED"] },
+        "reason": { "enum": ["NONE", "BLOCKED_DROPOFF", "CANCELLATION"] },
+        "container": { "anyOf": [{ "$ref": "common.schema.json#/$defs/worldPoint" }, { "type": "null" }] },
+        "usedFallback": { "type": "boolean" },
+        "pickedUpItems": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/itemAmount" } },
+        "locatedItems": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/itemAmount" } },
+        "finishedAt": { "$ref": "common.schema.json#/$defs/instant" }
+      },
+      "if": { "properties": { "courierNickname": { "type": "null" } } },
+      "then": { "properties": { "disposition": { "const": "NOT_PICKED_UP" }, "reason": { "const": "CANCELLATION" } } }
+    },
+    "manageCourierTask": {
+      "type": "object",
+      "required": ["nickname", "action", "credential"],
+      "properties": {
+        "nickname": { "$ref": "common.schema.json#/$defs/nickname" },
+        "action": { "enum": ["REGISTER", "DRAIN"] },
+        "credential": {
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "required": ["keyId", "ciphertext"],
+              "properties": {
+                "keyId": { "type": "string", "pattern": "^[a-zA-Z0-9_.-]{1,64}$" },
+                "ciphertext": { "type": "string", "minLength": 1, "maxLength": 2048, "contentEncoding": "base64" }
+              }
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "action": { "const": "REGISTER" } } },
+          "then": { "properties": { "credential": { "type": "object" } } },
+          "else": { "properties": { "credential": { "type": "null" } } }
+        }
+      ]
+    },
+    "courierRegistrationResult": {
+      "type": "object",
+      "required": ["nickname", "action"],
+      "properties": {
+        "nickname": { "$ref": "common.schema.json#/$defs/nickname" },
+        "action": { "enum": ["REGISTER", "DRAIN"] }
+      }
+    },
+    "courierRegistryResult": {
+      "type": "object",
+      "required": ["observedAt", "couriers"],
+      "properties": {
+        "observedAt": { "$ref": "common.schema.json#/$defs/instant" },
+        "couriers": {
+          "type": "array",
+          "maxItems": 2000,
+          "items": {
+            "type": "object",
+            "required": ["nickname", "state", "position"],
+            "properties": {
+              "nickname": { "$ref": "common.schema.json#/$defs/nickname" },
+              "state": { "enum": ["READY", "BUSY", "OFFLINE"] },
+              "position": {
+                "anyOf": [
+                  { "type": "null" },
+                  {
+                    "type": "object",
+                    "required": ["world", "x", "y", "z"],
+                    "properties": {
+                      "world": { "type": "string", "minLength": 1, "maxLength": 50, "pattern": "^[^|]+$" },
+                      "x": { "type": "number", "minimum": -30000000, "maximum": 30000000 },
+                      "y": { "type": "number", "minimum": -2048, "maximum": 2048 },
+                      "z": { "type": "number", "minimum": -30000000, "maximum": 30000000 }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "parcelPointReleased": {
+      "type": "object",
+      "required": ["allocationId"],
+      "properties": { "allocationId": { "$ref": "common.schema.json#/$defs/uuid" } },
+      "additionalProperties": true
+    },
+    "supervisorReserveParcelPointTask": {
+      "type": "object",
+      "required": ["warehouseId", "minimumSlots"],
+      "properties": {
+        "warehouseId": { "type": "integer", "minimum": 1 },
+        "minimumSlots": { "type": "integer", "minimum": 1, "maximum": 2147483647 }
+      },
+      "additionalProperties": true
+    },
+    "parcelPointReserved": {
+      "type": "object",
+      "required": ["warehouseId", "parcelPoint"],
+      "properties": {
+        "warehouseId": { "type": "integer", "minimum": 1 },
+        "parcelPoint": { "$ref": "common.schema.json#/$defs/worldPoint" }
+      },
+      "additionalProperties": true
+    },
     "bankerSendVerificationCodeTask": {
       "type": "object",
       "required": ["nickname", "code"],

@@ -1,0 +1,7 @@
+{
+  "messageId": "c0bbdc24-75f0-47ed-9b26-ab1aac350cc1",
+  "kind": "task",
+  "type": "supervisor.release_parcel_point",
+  "schemaVersion": 1,
+  "payload": { "allocationId": "c0bbdc24-75f0-47ed-9b26-ab1aac350cc0" }
+}

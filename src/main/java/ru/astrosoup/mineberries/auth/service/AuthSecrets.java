@@ -43,7 +43,8 @@ public class AuthSecrets {
         dummyPassword = passwords.encode(newSessionToken());
     }
 
-    String passwordHash(String password) {
+    /** Hashes a validated platform password for a credential change. */
+    public String passwordHash(String password) {
         return PASSWORD_ID + passwords.encode(password);
     }
 

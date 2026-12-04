@@ -25,16 +25,28 @@ public class DeletionObligationsRepository {
                 SELECT 'active_deliveries' WHERE EXISTS (
                     SELECT 1 FROM courier_task c JOIN participant_orders o USING(order_id)
                     WHERE c.status IN ('ASSIGNED', 'ACCEPTED', 'PICKED_UP')
+                ) OR EXISTS (
+                    SELECT 1 FROM courier_dispatch c JOIN participant_orders o USING(order_id)
+                    WHERE c.terminal_at IS NULL
                 )
                 UNION ALL
                 SELECT 'cargo_recovery' WHERE EXISTS (
                     SELECT 1 FROM cargo_incident c JOIN participant_orders o USING(order_id)
                     WHERE c.status IN ('OPEN', 'RECOVERING')
+                ) OR EXISTS (
+                    SELECT 1 FROM warehouse_work w JOIN participant_orders o USING(order_id)
+                    JOIN warehouse_parcel p USING(order_id) WHERE w.kind = 'INTAKE' AND p.cleared_at IS NULL
+                    AND jsonb_array_length(w.report -> 'remainingItems') > 0
                 )
                 UNION ALL
                 SELECT 'frozen_payments' WHERE EXISTS (
                     SELECT 1 FROM payment p WHERE p.status = 'FROZEN'
                     AND (p.payer_id = :userId OR p.order_id IN (SELECT order_id FROM participant_orders))
+                )
+                UNION ALL
+                SELECT 'unreconciled_collection' WHERE EXISTS (
+                    SELECT 1 FROM financial_operation WHERE account_id = :userId AND kind = 'COLLECT'
+                    AND state IN ('SUBMITTED', 'UNKNOWN', 'LATE')
                 )
                 UNION ALL
                 SELECT 'open_disputes' WHERE EXISTS (
@@ -44,6 +56,9 @@ public class DeletionObligationsRepository {
                 UNION ALL
                 SELECT 'unpaid_payouts' WHERE EXISTS (
                     SELECT 1 FROM seller_payout WHERE seller_id = :userId AND status IN ('PENDING', 'FAILED')
+                ) OR EXISTS (
+                    SELECT 1 FROM financial_operation WHERE account_id = :userId AND kind <> 'COLLECT'
+                    AND state IN ('SUBMITTED', 'UNKNOWN', 'DECLINED')
                 )
                 UNION ALL
                 SELECT 'pending_compensation' WHERE EXISTS (

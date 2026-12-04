@@ -1,0 +1,1 @@
+{"messageId":"c0bbdc24-75f0-47ed-9b26-ab1aac350cc2","kind":"task","type":"courier.transport_parcel","schemaVersion":1,"payload":{"orderId":42,"pickupContainer":{"world":"overworld","x":20,"y":64,"z":7},"dropoffContainer":{"world":"overworld","x":40,"y":64,"z":7},"allowFallback":true}}

@@ -25,6 +25,8 @@ class ChallengeEntity {
     Long authRevision;
     byte[] browserHash;
     String recipient;
+    String requestedNickname;
+    boolean newNicknameProof;
     String pendingPassword;
     Instant createdAt;
     Instant expiresAt;
@@ -40,6 +42,8 @@ class ChallengeEntity {
         authRevision = challenge.revision();
         browserHash = challenge.browserHash();
         recipient = challenge.recipient();
+        requestedNickname = challenge.requestedNickname();
+        newNicknameProof = challenge.newNicknameProof();
         pendingPassword = challenge.pendingPassword();
         createdAt = now;
         expiresAt = challenge.expiresAt();
@@ -47,6 +51,6 @@ class ChallengeEntity {
 
     ChallengeRepository.Challenge snapshot() {
         return new ChallengeRepository.Challenge(id, action, userId, authRevision, browserHash, recipient,
-                pendingPassword, expiresAt, usedAt, secretsClearedAt);
+                pendingPassword, expiresAt, usedAt, secretsClearedAt, requestedNickname, newNicknameProof);
     }
 }

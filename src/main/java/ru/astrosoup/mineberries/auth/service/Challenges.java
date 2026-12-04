@@ -29,6 +29,7 @@ import ru.astrosoup.mineberries.auth.persistence.DeliveryRepository.Delivery;
 import ru.astrosoup.mineberries.auth.persistence.SessionRepository;
 import ru.astrosoup.mineberries.messaging.banker.tasks.SendVerificationCode;
 import ru.astrosoup.mineberries.messaging.common.TaskManager;
+import ru.astrosoup.mineberries.users.persistence.UserStore;
 
 import static ru.astrosoup.mineberries.auth.config.AuthSettings.CODE_LIFETIME;
 
@@ -52,10 +53,11 @@ public class Challenges {
     private final AuthSettings settings;
     private final Sessions sessions;
     private final TaskManager tasks;
+    private final UserStore users;
 
     Challenges(AccountRepository accounts, AvatarRepository avatars, ChallengeRepository challengeRows,
                DeletionObligationsRepository obligations, DeliveryRepository deliveries, SessionRepository sessionRows,
-               AuthSecrets secrets, AuthSettings settings, Sessions sessions, TaskManager tasks) {
+               AuthSecrets secrets, AuthSettings settings, Sessions sessions, TaskManager tasks, UserStore users) {
         this.accounts = accounts;
         this.avatars = avatars;
         this.challengeRows = challengeRows;
@@ -66,6 +68,7 @@ public class Challenges {
         this.settings = settings;
         this.sessions = sessions;
         this.tasks = tasks;
+        this.users = users;
     }
 
     @Transactional
@@ -77,6 +80,7 @@ public class Challenges {
         byte[] browserHash = null;
         String recipient = nickname;
         String pendingPassword = null;
+        String requestedNickname = null;
         if (action == ChallengeAction.REGISTER) {
             if (identity != null) throw new AuthProblem(HttpStatus.CONFLICT, "already_authenticated");
             if (browserCookie == null) throw AuthProblem.forbidden();
@@ -94,8 +98,8 @@ public class Challenges {
                     if (password != null) throw AuthProblem.invalidRequest();
                     Sessions.validateNickname(nickname);
                     if (account.nickname().equals(nickname)) throw AuthProblem.invalidRequest();
-                    // Prove control of the new Minecraft identity before binding it.
-                    recipient = nickname;
+                    // The current game identity authorizes the change before any new-identity code is sent.
+                    requestedNickname = nickname;
                 }
                 case CHANGE_PASSWORD -> {
                     if (nickname != null) throw AuthProblem.invalidRequest();
@@ -109,9 +113,14 @@ public class Challenges {
             }
         }
         var now = lockRecipient(recipient);
-        var deadline = now.plus(settings.challengeLifetime()).truncatedTo(ChronoUnit.MICROS);
+        var lifetime = settings.challengeLifetime();
+        if (requestedNickname != null && !recipient.equalsIgnoreCase(requestedNickname)
+                && lifetime.compareTo(CODE_LIFETIME.multipliedBy(2).plus(settings.resendCooldown())) < 0) {
+            lifetime = CODE_LIFETIME.multipliedBy(2).plus(settings.resendCooldown());
+        }
+        var deadline = now.plus(lifetime).truncatedTo(ChronoUnit.MICROS);
         var challenge = new Challenge(UUID.randomUUID(), action, userId, revision, browserHash, recipient,
-                pendingPassword, deadline, null, null);
+                pendingPassword, deadline, null, null, requestedNickname, false);
         return dispatch(challenge, null, now);
     }
 
@@ -149,7 +158,7 @@ public class Challenges {
         }
 
         if (claimsNickname(challenge.action())) {
-            lockRecipient(challenge.recipient());
+            lockRecipient(nicknameToClaim(challenge));
             checkAvailableNickname(challenge);
         }
         checkDeletionObligations(challenge);
@@ -157,6 +166,12 @@ public class Challenges {
         var now = sessions.now();
         requireOpen(challenge, now);
         if (!now.isBefore(delivery.expiresAt())) throw new AuthProblem(HttpStatus.GONE, "code_expired");
+        if (challenge.action() == ChallengeAction.CHANGE_NICKNAME && !challenge.newNicknameProof()
+                && !challenge.recipient().equalsIgnoreCase(challenge.requestedNickname())) {
+            var next = dispatch(challengeRows.startNewNicknameProof(id), delivery, now);
+            logEarlyConfirmation(id, delivery);
+            return new Confirmation(challenge.action(), null, next);
+        }
         Sessions.Issued issued = null;
         switch (challenge.action()) {
             case REGISTER -> {
@@ -164,10 +179,14 @@ public class Challenges {
                 if (userId == null) throw nicknameTaken();
                 issued = sessions.issue(userId, challenge.recipient(), now);
             }
-            case CHANGE_NICKNAME -> accounts.changeNickname(challenge.userId(), challenge.recipient());
+            case CHANGE_NICKNAME -> {
+                accounts.changeNickname(challenge.userId(), challenge.requestedNickname());
+                users.notify(challenge.userId(), "SYSTEM", "You updated your nickname");
+            }
             case CHANGE_PASSWORD -> {
                 accounts.changePassword(challenge.userId(), challenge.pendingPassword());
                 sessionRows.revokeAll(challenge.userId(), now);
+                users.notify(challenge.userId(), "SYSTEM", "You updated your platform password");
             }
             case DELETE_ACCOUNT -> {
                 accounts.markDeleted(challenge.userId(), now);
@@ -178,6 +197,11 @@ public class Challenges {
         challengeRows.consume(id, now);
         if (challenge.userId() != null) challengeRows.forgetPendingPasswords(challenge.userId());
         deliveries.forgetCode(delivery.taskId());
+        logEarlyConfirmation(id, delivery);
+        return new Confirmation(challenge.action(), issued, null);
+    }
+
+    private void logEarlyConfirmation(UUID id, Delivery delivery) {
         if (delivery.state() != DeliveryState.DELIVERED) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override public void afterCommit() {
@@ -186,7 +210,6 @@ public class Challenges {
                 }
             });
         }
-        return new Confirmation(challenge.action(), issued);
     }
 
     private Challenge authorize(UUID id, SessionIdentity identity, String browserCookie, boolean lock) {
@@ -204,6 +227,8 @@ public class Challenges {
             if (!Objects.equals(account.revision(), challenge.revision()) && challenge.usedAt() == null) {
                 throw new AuthProblem(HttpStatus.GONE, "challenge_stale");
             }
+            if (challenge.action() == ChallengeAction.CHANGE_NICKNAME && challenge.requestedNickname() == null
+                    && challenge.usedAt() == null) throw new AuthProblem(HttpStatus.GONE, "challenge_stale");
             return challenge;
         }
         return lock ? challengeRows.lock(id) : challenge;
@@ -234,7 +259,7 @@ public class Challenges {
         if (previous == null) challengeRows.insert(challenge, now);
         var task = tasks.submit(new SendVerificationCode(UUID.randomUUID(), challenge.recipient(), code,
                 codeExpiresAt));
-        deliveries.insert(challenge.id(), task.id(), recipient, digest, now);
+        deliveries.insert(challenge.id(), task.id(), recipient, digest, now, task.expiresAt());
         if (previous != null) deliveries.forgetCode(previous.taskId());
         return view(challenge, new Delivery(task.id(), digest, 0, DeliveryState.PENDING, now, task.expiresAt()), now, now);
     }
@@ -244,8 +269,10 @@ public class Challenges {
                 : expired(challenge, now) ? Status.CHALLENGE_EXPIRED
                 : !now.isBefore(delivery.expiresAt()) ? Status.EXPIRED
                 : delivery.attempts() >= settings.attemptLimit() ? Status.ATTEMPTS_EXHAUSTED : Status.OPEN;
+        var step = challenge.action() != ChallengeAction.CHANGE_NICKNAME ? Proof.SINGLE
+                : challenge.newNicknameProof() ? Proof.NEW_NICKNAME : Proof.CURRENT_NICKNAME;
         return new ChallengeView(challenge.id(), challenge.action(), delivery.expiresAt(), challenge.expiresAt(),
-                lastSent.plus(settings.resendCooldown()), status, delivery.state());
+                lastSent.plus(settings.resendCooldown()), status, delivery.state(), step);
     }
 
     private Instant lockRecipient(String nickname) {
@@ -254,7 +281,11 @@ public class Challenges {
     }
 
     private void checkAvailableNickname(Challenge challenge) {
-        if (accounts.nicknameTaken(challenge.recipient(), challenge.userId())) throw nicknameTaken();
+        if (accounts.nicknameTaken(nicknameToClaim(challenge), challenge.userId())) throw nicknameTaken();
+    }
+
+    private static String nicknameToClaim(Challenge challenge) {
+        return challenge.requestedNickname() == null ? challenge.recipient() : challenge.requestedNickname();
     }
 
     private void checkDeletionObligations(Challenge challenge) {
@@ -292,6 +323,9 @@ public class Challenges {
      */
     public enum Status { OPEN, EXPIRED, CHALLENGE_EXPIRED, ATTEMPTS_EXHAUSTED, CONSUMED }
 
+    /** Which Minecraft identity is proving the current step of the action. */
+    public enum Proof { SINGLE, CURRENT_NICKNAME, NEW_NICKNAME }
+
     /**
      * Public challenge state without the OTP, verifier, or proposed credentials.
      *
@@ -302,15 +336,17 @@ public class Challenges {
      * @param resendAvailableAt time the recipient cooldown ends, subject to challenge expiry
      * @param status current verification status
      * @param deliveryStatus state of the latest banker dispatch
+     * @param proof current identity verification step
      */
     public record ChallengeView(UUID id, ChallengeAction action, Instant expiresAt, Instant challengeExpiresAt,
-                                Instant resendAvailableAt, Status status, DeliveryState deliveryStatus) {}
+                                Instant resendAvailableAt, Status status, DeliveryState deliveryStatus, Proof proof) {}
 
     /**
      * Result of consuming a challenge and applying its saved change.
      *
      * @param action account operation that was applied
      * @param issued session created by registration, or {@code null} for other actions
+     * @param next next proof for a rename, or {@code null} when the change is complete
      */
-    public record Confirmation(ChallengeAction action, Sessions.Issued issued) {}
+    public record Confirmation(ChallengeAction action, Sessions.Issued issued, ChallengeView next) {}
 }

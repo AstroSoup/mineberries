@@ -1,0 +1,7 @@
+{
+  "messageId": "c0bbdc24-75f0-47ed-9b26-ab1aac350cc0",
+  "version": 1,
+  "type": "COMPLETED",
+  "occurredAt": "2026-11-19T10:15:30Z",
+  "payload": { "warehouseId": 5, "parcelPoint": { "world": "overworld", "x": 20, "y": 64, "z": 7 } }
+}

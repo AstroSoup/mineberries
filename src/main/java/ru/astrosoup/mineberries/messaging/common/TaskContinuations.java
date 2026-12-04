@@ -145,6 +145,11 @@ final class TaskContinuations {
         }
     }
 
+    void retryOwned() {
+        if (storage == null) return;
+        for (var task : terminalTasks()) processTerminal(task);
+    }
+
     private Consumer<AbstractTask<?>> ownerOf(AbstractTask<?> task) {
         return owners.isEmpty() ? null : owners.get(codec.taskType(task.getClass()));
     }

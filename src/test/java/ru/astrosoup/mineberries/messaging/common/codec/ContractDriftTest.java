@@ -11,12 +11,18 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
+import com.networknt.schema.OutputFormat;
+import com.networknt.schema.SchemaLocation;
+import com.networknt.schema.SchemaRegistry;
+import com.networknt.schema.SpecificationVersion;
 import org.junit.jupiter.api.Test;
 
 import ru.astrosoup.mineberries.messaging.common.EventType;
 import ru.astrosoup.mineberries.messaging.common.TaskEvent;
 import ru.astrosoup.mineberries.messaging.common.dtos.EventDto;
 import ru.astrosoup.mineberries.messaging.common.dtos.MessageDto;
+import ru.astrosoup.mineberries.messaging.courier.results.ParcelTransportResult;
+import ru.astrosoup.mineberries.messaging.courier.tasks.TransportParcel;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -100,6 +106,31 @@ class ContractDriftTest {
             assertSameJson("task." + meta.type() + ".json");
             if (meta.resultClass() != Void.class)
                 assertSameJson("event.completed." + meta.type() + ".json");
+        }
+    }
+
+    @Test
+    void preAssignmentCancellationHasNoInventedCourier() throws Exception {
+        var name = "event.completed.courier.transport_parcel.before-assignment.json";
+        assertSameJson(name);
+        var event = assertInstanceOf(TaskEvent.Completed.class,
+                codec.decode(TransportParcel.class, mapper.readValue(readFixture(name), EventDto.class)));
+        assertNull(assertInstanceOf(ParcelTransportResult.class, event.result()).courierNickname());
+    }
+
+    @Test
+    void documentedExamplesConformToTheirWireSchemas() throws Exception {
+        String base = "https://mineberries.example/schemas/";
+        var registry = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12,
+                builder -> builder.schemaIdResolvers(resolvers ->
+                        resolvers.mapPrefix(base, "classpath:messaging/schemas/")));
+        try (var examples = Files.list(DOCUMENTED_EXAMPLES)) {
+            for (var example : examples.filter(p -> p.toString().endsWith(".json")).toList()) {
+                var name = example.getFileName().toString();
+                var group = name.substring(0, name.indexOf('.'));
+                var schema = registry.getSchema(SchemaLocation.of(base + group + ".schema.json"));
+                assertTrue(schema.validate(mapper.readTree(Files.readString(example)), OutputFormat.BOOLEAN), name);
+            }
         }
     }
 

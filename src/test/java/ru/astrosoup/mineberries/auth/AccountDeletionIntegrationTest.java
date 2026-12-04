@@ -117,8 +117,8 @@ class AccountDeletionIntegrationTest extends AbstractAuthIntegrationTest {
 
     private void addOutstandingDelivery(long order, long administrator) {
         long courier = jdbc.sql("""
-                INSERT INTO courier (mc_nickname, password, created_by)
-                VALUES ('test_courier', 'test-only-placeholder', ?) RETURNING courier_id
+                INSERT INTO courier (mc_nickname, created_by)
+                VALUES ('test_courier', ?) RETURNING courier_id
                 """).param(administrator).query(Long.class).single();
         long task = jdbc.sql("INSERT INTO courier_task (order_id, courier_id) VALUES (?, ?) RETURNING task_id")
                 .param(order).param(courier).query(Long.class).single();

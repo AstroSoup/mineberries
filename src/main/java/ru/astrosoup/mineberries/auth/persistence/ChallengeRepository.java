@@ -28,7 +28,7 @@ public class ChallengeRepository {
         return entities.createQuery("""
                 SELECT new ru.astrosoup.mineberries.auth.persistence.ChallengeRepository$Challenge(
                     c.id, c.action, c.userId, c.authRevision, c.browserHash, c.recipient, c.pendingPassword,
-                    c.expiresAt, c.usedAt, c.secretsClearedAt)
+                    c.expiresAt, c.usedAt, c.secretsClearedAt, c.requestedNickname, c.newNicknameProof)
                 FROM AuthChallenge c WHERE c.id = :id
                 """, Challenge.class).setParameter("id", id).getSingleResultOrNull();
     }
@@ -42,6 +42,13 @@ public class ChallengeRepository {
         var challenge = entities.find(ChallengeEntity.class, id);
         challenge.usedAt = now;
         challenge.pendingPassword = null;
+    }
+
+    public Challenge startNewNicknameProof(UUID id) {
+        var challenge = entities.find(ChallengeEntity.class, id);
+        challenge.recipient = challenge.requestedNickname;
+        challenge.newNicknameProof = true;
+        return challenge.snapshot();
     }
 
     public void forgetPendingPasswords(long userId) {
@@ -87,10 +94,12 @@ public class ChallengeRepository {
      * @param expiresAt fixed challenge deadline, distinct from any issued code's deadline
      * @param usedAt when the challenge was consumed, or {@code null}
      * @param secretsClearedAt when expiry cleanup ran, or {@code null}
+     * @param requestedNickname immutable rename target; null on older challenges and other actions
+     * @param newNicknameProof whether the current code was sent after proving control of the old nickname
      */
     public record Challenge(UUID id, ChallengeAction action, Long userId, Long revision, byte[] browserHash,
                             String recipient, String pendingPassword, Instant expiresAt, Instant usedAt,
-                            Instant secretsClearedAt) {
+                            Instant secretsClearedAt, String requestedNickname, boolean newNicknameProof) {
         @Override public String toString() { return "Challenge[" + id + "]"; }
     }
 }

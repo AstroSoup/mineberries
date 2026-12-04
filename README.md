@@ -70,6 +70,8 @@ Spring's relaxed binding maps the following environment variables from `.env`:
 | `SPRING_RABBITMQ_PASSWORD` | `spring.rabbitmq.password` |
 | `SPRING_RABBITMQ_VIRTUAL_HOST` | `spring.rabbitmq.virtual-host` |
 | `MINEBERRIES_AUTH_OTP_KEY` | `mineberries.auth.otp-key` (required; generate with `openssl rand -base64 32`) |
+| `MINEBERRIES_COURIER_CREDENTIAL_PUBLIC_KEY` | `mineberries.courier.credential-public-key` (B's Base64 X.509 RSA public key; required to register couriers) |
+| `MINEBERRIES_COURIER_CREDENTIAL_KEY_ID` | `mineberries.courier.credential-key-id` (B's corresponding key ID) |
 
 The `SPRING_*` values point at the app database and app RabbitMQ user. They are
 listed explicitly in `.env.example`; keep them consistent with the corresponding
@@ -77,9 +79,19 @@ listed explicitly in `.env.example`; keep them consistent with the corresponding
 export the variables first (for example `set -a; . ./.env; set +a`) or configure
 the equivalent run-configuration environment.
 
-The [account API guide](documentation/account-api.md) covers HTTPS cookies,
-CSRF, registration, and self-service account changes. Service A publishes OpenAPI
-at `/v3/api-docs` (JSON) and `/v3/api-docs.yaml` (YAML).
+Run Service A with `./gradlew bootRun` and run the test suite with
+`./gradlew test --console=plain` (Java 21 and Docker required). Use an HTTPS
+reverse proxy for client access: session and CSRF cookies are Secure.
+
+- [Account API](documentation/account-api.md): sessions, registration and account changes.
+- [Delivery API](documentation/delivery-api.md): orders, tracking, receipts, and settlement states.
+- [Marketplace API and operations](documentation/marketplace-api.md): catalog, warehouses, payments, couriers, moderation, configuration and deployment.
+- [Implementation decisions](documentation/service-a-decisions.md) and [external integration checklist](documentation/delivery-integration-gaps.md).
+
+Service A publishes OpenAPI at `/v3/api-docs` (JSON) and `/v3/api-docs.yaml`
+(YAML). Its integration tests use actual RabbitMQ and PostgreSQL while publishing
+contract events in place of Service B. This does not certify live Minecraft
+behavior or performance on the deployment hardware.
 
 ### How service B reads configuration
 
@@ -157,6 +169,12 @@ effects in a terminal `TaskManager.reattach` continuation instead; it runs in a
 new transaction and its writes commit together with `processed_at`.
 
 Service A checks every minute for terminal tasks with no registered continuation.
+Failed owned continuations are retried without creating any new external work
+(`mineberries.messaging.continuation-retry-interval`, default `1m`). After
+90 days by default, processed terminal task payloads can
+be removed. Active tasks, unprocessed outcomes and tasks with unsent outbox
+rows are not removed. Configure `mineberries.messaging.task-retention` and
+`mineberries.messaging.task-cleanup-cron` (default `0 15 * * * *` UTC).
 `mineberries.messaging.continuation-grace` defaults to `5m` and allows time after
 startup and after a task becomes terminal for its owner to register.
 `mineberries.messaging.continuation-scan-interval` changes the check interval.

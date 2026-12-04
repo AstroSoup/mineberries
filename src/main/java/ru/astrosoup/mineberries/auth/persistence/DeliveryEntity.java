@@ -23,6 +23,7 @@ class DeliveryEntity {
     UUID challengeId;
     String recipientKey;
     Instant issuedAt;
+    Instant expiresAt;
     byte[] codeHash;
     int attempts;
     @Enumerated(EnumType.STRING)
@@ -31,12 +32,13 @@ class DeliveryEntity {
 
     protected DeliveryEntity() {}
 
-    DeliveryEntity(UUID challengeId, UUID taskId, String recipientKey, byte[] codeHash, Instant issuedAt) {
+    DeliveryEntity(UUID challengeId, UUID taskId, String recipientKey, byte[] codeHash, Instant issuedAt, Instant expiresAt) {
         this.challengeId = challengeId;
         this.taskId = taskId;
         this.recipientKey = recipientKey;
         this.codeHash = codeHash;
         this.issuedAt = issuedAt;
+        this.expiresAt = expiresAt;
         this.state = DeliveryState.PENDING;
     }
 }

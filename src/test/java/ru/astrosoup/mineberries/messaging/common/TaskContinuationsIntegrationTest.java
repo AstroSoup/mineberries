@@ -255,6 +255,23 @@ class TaskContinuationsIntegrationTest extends AbstractIntegrationTest {
         assertTrue(output.getAll().contains("Marked task " + orphan.id() + " processed without a registered continuation"));
     }
 
+    @Test
+    void retriesAnOwnedContinuationWithoutAnotherExternalSubmission() {
+        var events = new InMemoryBroker();
+        var manager = manager(events, Duration.ofMinutes(5));
+        var task = submit(manager, payment());
+        var calls = new AtomicInteger();
+        manager.reattach(SendPayment.class, completed -> {
+            if (completed.state().isTerminal() && calls.incrementAndGet() == 1) throw new IllegalStateException("Transient failure");
+        });
+        events.publish(Events.completed(task.id(), 0, result()));
+        assertNull(processing(task.id()).processedAt());
+        manager.retryOwnedTerminalTasks();
+        manager.retryOwnedTerminalTasks();
+        assertNotNull(processing(task.id()).processedAt());
+        assertEquals(2, calls.get());
+    }
+
     private TaskManager manager(InMemoryBroker events, Duration grace) {
         return new TaskManager(outbox, events, codec, repository, mapper, transactions, grace);
     }

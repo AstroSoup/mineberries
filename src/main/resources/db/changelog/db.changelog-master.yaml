@@ -29,3 +29,30 @@ databaseChangeLog:
   - include:
       file: changes/10-deletion-obligations.sql
       relativeToChangelogFile: true
+  - include:
+      file: changes/11-marketplace-access.sql
+      relativeToChangelogFile: true
+  - include:
+      file: changes/12-financial-operations.sql
+      relativeToChangelogFile: true
+  - include:
+      file: changes/13-warehouse-operations.sql
+      relativeToChangelogFile: true
+  - include:
+      file: changes/14-courier-operations.sql
+      relativeToChangelogFile: true
+  - include:
+      file: changes/15-moderation-operations.sql
+      relativeToChangelogFile: true
+  - include:
+      file: changes/16-delivery-workflow.sql
+      relativeToChangelogFile: true
+  - include:
+      file: changes/17-nickname-proof.sql
+      relativeToChangelogFile: true
+  - include:
+      file: changes/18-terminal-task-retention.sql
+      relativeToChangelogFile: true
+  - include:
+      file: changes/19-payer-correlation.sql
+      relativeToChangelogFile: true

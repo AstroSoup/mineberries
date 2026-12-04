@@ -1,0 +1,1 @@
+{"messageId":"c0bbdc24-75f0-47ed-9b26-ab1aac350cc2","version":0,"type":"COMPLETED","occurredAt":"2026-11-19T10:15:30Z","payload":{"orderId":42,"courierNickname":null,"disposition":"NOT_PICKED_UP","reason":"CANCELLATION","container":{"world":"overworld","x":20,"y":64,"z":7},"usedFallback":false,"pickedUpItems":[],"locatedItems":[],"finishedAt":"2026-11-19T10:15:30Z"}}

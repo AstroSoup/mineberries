@@ -73,9 +73,9 @@ public class AccountRepository {
                 .getSingleResultOrNull();
         if (id != null && entities.createNativeQuery("""
                 INSERT INTO user_role (user_id, role_id)
-                SELECT :userId, role_id FROM role WHERE name = 'ACCOUNT_SELF_SERVICE'
-                """).setParameter("userId", id).executeUpdate() != 1) {
-            throw new IllegalStateException("Self-service role is missing");
+                SELECT :userId, role_id FROM role WHERE name IN ('ACCOUNT_SELF_SERVICE', 'BUYER', 'SELLER')
+                """).setParameter("userId", id).executeUpdate() != 3) {
+            throw new IllegalStateException("Default account roles are missing");
         }
         return id;
     }

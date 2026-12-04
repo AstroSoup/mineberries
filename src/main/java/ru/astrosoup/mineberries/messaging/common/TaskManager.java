@@ -1,6 +1,7 @@
 package ru.astrosoup.mineberries.messaging.common;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -57,6 +58,7 @@ public class TaskManager {
     private final Set<UUID> localCancelRequests = ConcurrentHashMap.newKeySet();
     private final TaskContinuations continuations;
     private final TaskDeadlines deadlines;
+    private final Map<String, Consumer<Observation>> observers = new ConcurrentHashMap<>();
 
     /** Creates a non-persistent manager for in-memory tests. */
     public TaskManager(MessageSender sender, EventSource events, TaskCodec codec) {
@@ -152,9 +154,24 @@ public class TaskManager {
         continuations.register(taskClass, continuation, this::activeTasks);
     }
 
+    /** Registers the owner of accepted and progress projections in the same transaction as the event. */
+    public void observe(Class<? extends AbstractTask<?>> taskClass, Consumer<Observation> observer) {
+        if (observers.putIfAbsent(codec.taskType(taskClass), observer) != null) {
+            throw new IllegalStateException("A durable observer is already registered for task class");
+        }
+    }
+
+    /** Version-checked nonterminal event; never use its arbitrary text as an audit message. */
+    public record Observation(UUID taskId, Instant occurredAt, TaskEvent<Object> event) {}
+
     @Scheduled(fixedDelayString = "${mineberries.messaging.continuation-scan-interval:1m}")
     void processUnownedTerminalTasks() {
         continuations.markExpiredUnownedTasks();
+    }
+
+    @Scheduled(fixedDelayString = "${mineberries.messaging.continuation-retry-interval:1m}")
+    void retryOwnedTerminalTasks() {
+        continuations.retryOwned();
     }
 
     @Scheduled(fixedDelayString = "${mineberries.messaging.deadlines.scan-interval:30s}")
@@ -233,12 +250,14 @@ public class TaskManager {
      * <p>Requesting cancellation does not cancel the future or change the task state.
      */
     public <R> CompletableFuture<R> cancel(AbstractTask<R> task) {
-        if (persistence != null) {
-            persistence.taskTransaction().executeWithoutResult(status -> requestDurableCancellation(task.id()));
-        } else {
-            requestLocalCancellation(task.id());
-        }
+        requestCancellation(task.id());
         return task.result();
+    }
+
+    /** Requests cancellation by durable identity even when no live task object is available. */
+    public void requestCancellation(UUID id) {
+        if (persistence != null) persistence.taskTransaction().executeWithoutResult(status -> requestDurableCancellation(id));
+        else requestLocalCancellation(id);
     }
 
     private void requestDurableCancellation(UUID id) {
@@ -386,6 +405,10 @@ public class TaskManager {
         var late = deadlines.lateCompletion(task, event);
         if (!persistence.tasks().updateAfterEvent(task.taskId(), update, deadlines.now(), late != null)) {
             throw new IllegalStateException("Could not update task " + task.taskId());
+        }
+        var observer = observers.get(task.type());
+        if (!update.state().isTerminal() && observer != null) {
+            observer.accept(new Observation(task.taskId(), dto.occurredAt(), event));
         }
         afterCommit(() -> {
             applyCommittedEvent(task, event, update.state().isTerminal());

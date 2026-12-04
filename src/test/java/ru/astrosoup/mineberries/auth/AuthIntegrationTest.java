@@ -272,11 +272,14 @@ class AuthIntegrationTest extends AbstractAuthIntegrationTest {
         String substituted = nickname();
         var owner = register(before);
         owner.refreshCsrf();
-        doReturn("021234", "031234").when(secrets).newCode();
+        doReturn("021234", "031234", "041234").when(secrets).newCode();
+        clock.advance(Duration.ofSeconds(30));
         UUID original = create(owner, Map.of("action", "CHANGE_NICKNAME", "nickname", requested));
-        var originalCode = delivery(original, requested, START.plusSeconds(120));
+        var originalCode = delivery(original, before, clock.instant().plusSeconds(120));
+        assertThat(recipientTasks(requested)).isZero();
+        clock.advance(Duration.ofSeconds(30));
         UUID other = create(owner, Map.of("action", "CHANGE_NICKNAME", "nickname", substituted));
-        delivery(other, substituted, START.plusSeconds(120));
+        delivery(other, before, clock.instant().plusSeconds(120));
 
         confirm(owner, other, originalCode.code()).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("incorrect_code"));
@@ -285,6 +288,14 @@ class AuthIntegrationTest extends AbstractAuthIntegrationTest {
         assertThat(accounts(substituted)).isZero();
 
         confirm(owner, original, Map.of("code", originalCode.code(), "action", "DELETE_ACCOUNT",
+                "nickname", substituted, "password", NEW_PASSWORD)).andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.proof").value("NEW_NICKNAME"));
+        var target = delivery(original, requested, clock.instant().plusSeconds(120));
+        owner.read(get("/auth/session")).andExpect(jsonPath("$.nickname").value(before));
+        confirm(owner, original, originalCode.code()).andExpect(status().isBadRequest());
+        complete(originalCode, before, clock.instant());
+        await().atMost(WAIT).until(() -> deliveryState(originalCode.task()).equals("DELIVERED"));
+        confirm(owner, original, Map.of("code", target.code(), "action", "DELETE_ACCOUNT",
                 "nickname", substituted, "password", NEW_PASSWORD)).andExpect(status().isNoContent());
         owner.read(get("/auth/session")).andExpect(status().isOk()).andExpect(jsonPath("$.nickname").value(requested));
         assertThat(accounts(substituted)).isZero();
@@ -314,10 +325,13 @@ class AuthIntegrationTest extends AbstractAuthIntegrationTest {
         clock.advance(Duration.ofSeconds(30));
         UUID stale = create(owner, Map.of("action", "CHANGE_PASSWORD", "password", NEW_PASSWORD));
         var staleDelivery = delivery(stale, oldNick, clock.instant().plusSeconds(120));
+        clock.advance(Duration.ofSeconds(30));
         UUID rename = create(owner, Map.of("action", "CHANGE_NICKNAME", "nickname", newNick));
-        var renameDelivery = delivery(rename, newNick, clock.instant().plusSeconds(120));
+        var initialProof = delivery(rename, oldNick, clock.instant().plusSeconds(120));
         stranger.refreshCsrf();
-        confirm(stranger, rename, renameDelivery.code()).andExpect(status().isNotFound());
+        confirm(stranger, rename, initialProof.code()).andExpect(status().isNotFound());
+        confirm(owner, rename, initialProof.code()).andExpect(status().isAccepted());
+        var renameDelivery = delivery(rename, newNick, clock.instant().plusSeconds(120));
         confirm(owner, rename, renameDelivery.code()).andExpect(status().isNoContent());
         owner.read(get("/auth/session")).andExpect(jsonPath("$.nickname").value(newNick));
         confirm(owner, rename, renameDelivery.code()).andExpect(status().isGone())

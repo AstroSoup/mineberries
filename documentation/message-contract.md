@@ -180,9 +180,14 @@ knows which result shape to expect.
 | `banker.collect_payment` | `payerNickname`, `amount`, `timeoutSeconds` | `PaymentCollectedResult`: `payerNickname`, `amount`, `paidAt` | 15 minutes |
 | `banker.send_payment` | `recipientNickname`, `amount` | `PaymentSentResult`: `recipientNickname`, `amount`, `paidAt` | none |
 | `supervisor.run_inventory` | `warehouseId`, `expectedItems` | `InventoryReport`: `warehouseId`, `actualItems`, `discrepancies`, `completedAt` | none |
+| `supervisor.reserve_parcel_point` | `warehouseId`, `minimumSlots` | `ParcelPointReserved`: `warehouseId`, `parcelPoint` | none |
+| `supervisor.release_parcel_point` | `allocationId` | `ParcelPointReleased`: `allocationId` | none |
 | `supervisor.load_courier_parcel` | `warehouseId`, `parcelPoint`, `items` | `CourierParcelLoadResult`: `parcelPoint`, `loadedItems`, `missingItems`, `loadedAt` | none |
 | `supervisor.unload_courier_parcel` | `warehouseId`, `parcelPoint` | `CourierParcelUnloadResult`: `parcelPoint`, `unloadedItems`, `remainingItems`, `unloadedAt` | none |
 | `courier.deliver_order` | `orderId`, `pickupPoint`, `pickupContainer`, `dropoffPoint`, `dropoffContainer` | `DeliveryResult`: `orderId`, `outcome`, `dropoffContainer`, `usedFallbackContainer`, `movedItems`, `finishedAt` | none |
+| `courier.transport_parcel` | `orderId`, `pickupContainer`, `dropoffContainer`, `allowFallback` | `ParcelTransportResult`: `orderId`, `courierNickname`, `disposition`, `reason`, `container`, `usedFallback`, `pickedUpItems`, `locatedItems`, `finishedAt` | none |
+| `courier.manage_registration` | `nickname`, `action`, `credential` | `CourierRegistrationResult`: `nickname`, `action` | none |
+| `courier.inspect_registry` | `{}` | `CourierRegistryResult`: `observedAt`, `couriers` | none |
 
 Each result class also has a stable Java type id. It is not sent on the wire; the task id
 identifies the task and therefore the expected result.
@@ -193,9 +198,14 @@ identifies the task and therefore the expected result.
 | `banker.collect_payment` | `banker.collect_payment.result` |
 | `banker.send_payment` | `banker.send_payment.result` |
 | `supervisor.run_inventory` | `supervisor.run_inventory.result` |
+| `supervisor.reserve_parcel_point` | `supervisor.reserve_parcel_point.result` |
+| `supervisor.release_parcel_point` | `supervisor.release_parcel_point.result` |
 | `supervisor.load_courier_parcel` | `supervisor.load_courier_parcel.result` |
 | `supervisor.unload_courier_parcel` | `supervisor.unload_courier_parcel.result` |
 | `courier.deliver_order` | `courier.deliver_order.result` |
+| `courier.transport_parcel` | `courier.transport_parcel.result` |
+| `courier.manage_registration` | `courier.manage_registration.result` |
+| `courier.inspect_registry` | `courier.inspect_registry.result` |
 
 Payload details:
 
@@ -213,6 +223,15 @@ Payload details:
   contents with `expectedItems`. `expectedItems` may be empty for an empty warehouse.
   The warehouse's container locations are discovered by B from the world and are not
   task inputs.
+- `supervisor.reserve_parcel_point` asks for an empty parcel container with at least
+  `minimumSlots` free stack slots. The task ID is the reservation identity: redelivery
+  returns the same reservation, not another point. Keep the reservation until
+  `supervisor.release_parcel_point` for that allocation UUID. Confirm release only
+  after verifying the container is empty and no courier may still return to it.
+  A requests release only once its workflow no longer needs the point; no implicit
+  TTL, and no reuse based on a cancellation or timeout alone. A retains its logical
+  lease until the release acknowledgement. If release cannot be verified, keep
+  the point out of circulation and report the failure.
 - `supervisor.load_courier_parcel` loads `items` (non-empty) from warehouse storage into
   the parcel container at `parcelPoint`.
 - `supervisor.unload_courier_parcel` empties the parcel at `parcelPoint` into warehouse
@@ -228,6 +247,59 @@ Payload details:
   a place the items cannot leave. `dropoffContainer` is non-null for `DELIVERED` and may
   be `null` otherwise. `movedItems` records the items physically moved, not a judgement
   about order completeness.
+- `courier.deliver_order` is the legacy physical movement shape. Marketplace
+  orders use `courier.transport_parcel` instead. Here `dropoffContainer` is
+  mandatory; only player destinations can have `allowFallback=true`. If used,
+  a fallback must be in the same world within 8 blocks per axis of the requested
+  destination. B must not move goods to a fallback for a warehouse parcel.
+- **Custody:** `ACCEPTED.bot` names the courier chosen by B. The terminal result
+  repeats it (including when an earlier acceptance message is missing or stale).
+  `pickedUpItems` and `locatedItems` describe all of the cargo at pickup and at
+  the eventual location, not the declared sale lines. `disposition` is:
+  - `DELIVERED`: the picked-up cargo is now in `container`; report the actual
+    contents moved and whether a fallback was used.
+  - `EMPTY_PICKUP`: B observed an empty original pickup container; `container`
+    names it, no cargo was moved and both item lists are empty.
+  - `NOT_PICKED_UP`: no handoff occurred and cargo was not touched by the courier.
+    Both item lists are empty, and `container` is the original pickup container.
+    This is distinct from observing an empty pickup. When B cancels before any
+    courier was assigned, `reason` is `CANCELLATION` and `courierNickname` is null.
+    In all other cases it is the name of the courier selected by B.
+  - `RETURNED`: after cancellation or an unavailable destination, all
+    picked-up cargo is back in the **original pickup container**.
+    Report that container and its returned items; `reason` is
+    `CANCELLATION` or `BLOCKED_DROPOFF`.
+  - `LOST`: positive proof that the entire picked-up cargo is irrecoverable;
+    no located items or container. Death or a disconnect alone is not proof.
+  - `UNRESOLVED`: partial, contradictory, or otherwise unknown custody. Include
+    all known facts; `container` may be null. No financial or stock inference.
+  Use `reason: "NONE"` outside return/verified cancellation semantics. No
+  disposition other than `DELIVERED` can report a fallback.
+- **Live observations:** `courier.transport_parcel` uses `PROGRESS.stage`
+  `POS1|x|y|z|world` (decimal coordinates, no pipe in world, observation time is
+  `occurredAt`), `PICKUP1` (positive handoff), `DEATH1` (death, custody uncertain),
+  or `BLOCKED1` (destination blocked while a return is underway). While moving,
+  B sends position at least every ten seconds. These stages are observations,
+  not settlement evidence; position updates never clear custody. Use only a
+  terminal result to resolve the order when observations are out of sequence.
+  After death, B attempts physical recovery under the original task and reports
+  the eventual disposition. It must not publish `LOST` merely to close a task
+  or create a different transport task. If it cannot establish custody, report
+  `UNRESOLVED` and leave any operator action to review.
+- **Registry:** `courier.manage_registration` is idempotent by task UUID.
+  For `REGISTER`, decrypt `credential.ciphertext` (base64, RSA-OAEP with
+  SHA-256 for OAEP and MGF1). `credential.keyId` selects B's private key; OAEP
+  uses the task UUID's canonical UTF-8 string as its label and the plaintext is
+  a UTF-8 password. For `DRAIN`, `credential` is null; stop assigning the courier
+  to new work immediately, but allow accepted work including recovery to finish.
+  The acknowledgement is for the requested registry change, not for online
+  status. A sends register and drain in confirmed order. Never echo ciphertext,
+  plaintext, credential hashes or keys in a result, failure, progress, or logs.
+  `courier.inspect_registry` returns a full sample from B with per-courier
+  `nickname`, `state` (`READY`, `BUSY`, or `OFFLINE`) and optional `position`
+  (null if not observed at sample time). Include only positions actually
+  observed at sample time; do not make a cached position look fresh. A never
+  treats an absent, unregistered, or stale courier as ready.
 
 ### Task examples
 
@@ -237,9 +309,14 @@ Payload details:
 | `banker.collect_payment` | [`task.banker.collect_payment.json`](schemas/examples/task.banker.collect_payment.json) |
 | `banker.send_payment` | [`task.banker.send_payment.json`](schemas/examples/task.banker.send_payment.json) |
 | `supervisor.run_inventory` | [`task.supervisor.run_inventory.json`](schemas/examples/task.supervisor.run_inventory.json) |
+| `supervisor.reserve_parcel_point` | [`task.supervisor.reserve_parcel_point.json`](schemas/examples/task.supervisor.reserve_parcel_point.json) |
+| `supervisor.release_parcel_point` | [`task.supervisor.release_parcel_point.json`](schemas/examples/task.supervisor.release_parcel_point.json) |
 | `supervisor.load_courier_parcel` | [`task.supervisor.load_courier_parcel.json`](schemas/examples/task.supervisor.load_courier_parcel.json) |
 | `supervisor.unload_courier_parcel` | [`task.supervisor.unload_courier_parcel.json`](schemas/examples/task.supervisor.unload_courier_parcel.json) |
 | `courier.deliver_order` | [`task.courier.deliver_order.json`](schemas/examples/task.courier.deliver_order.json) |
+| `courier.transport_parcel` | [`task.courier.transport_parcel.json`](schemas/examples/task.courier.transport_parcel.json) |
+| `courier.manage_registration` | [`task.courier.manage_registration.json`](schemas/examples/task.courier.manage_registration.json) |
+| `courier.inspect_registry` | [`task.courier.inspect_registry.json`](schemas/examples/task.courier.inspect_registry.json) |
 
 ## 4. Cancel message
 
@@ -265,6 +342,12 @@ effect. If the task is already terminal, B ignores the cancel. Otherwise B stops
 point and emits exactly one terminal event: `CANCELED` if it stopped before a side effect,
 or `FAILED` with `outcomeUnknown=true` and `retryable=false` if it cannot rule out that a
 side effect already happened.
+
+For `courier.transport_parcel`, B reports **`COMPLETED` with the verified physical
+disposition** after a cooperative cancellation: `NOT_PICKED_UP` if untouched,
+`RETURNED` if restored, `DELIVERED` if delivery won the race, or `UNRESOLVED` if
+custody cannot be established. A cannot use a generic `CANCELED` or `FAILED`
+as evidence of cargo disposition for this type.
 
 For a non-terminal task, A records `cancel_requested_at` and enqueues the cancel
 message in the same transaction. A repeated request does not enqueue another
@@ -332,9 +415,14 @@ zero or more `PROGRESS` events.
 | `PaymentCollectedResult` | [`event.completed.banker.collect_payment.json`](schemas/examples/event.completed.banker.collect_payment.json) |
 | `PaymentSentResult` | [`event.completed.banker.send_payment.json`](schemas/examples/event.completed.banker.send_payment.json) |
 | `InventoryReport` | [`event.completed.supervisor.run_inventory.json`](schemas/examples/event.completed.supervisor.run_inventory.json) |
+| `ParcelPointReserved` | [`event.completed.supervisor.reserve_parcel_point.json`](schemas/examples/event.completed.supervisor.reserve_parcel_point.json) |
+| `ParcelPointReleased` | [`event.completed.supervisor.release_parcel_point.json`](schemas/examples/event.completed.supervisor.release_parcel_point.json) |
 | `CourierParcelLoadResult` | [`event.completed.supervisor.load_courier_parcel.json`](schemas/examples/event.completed.supervisor.load_courier_parcel.json) |
 | `CourierParcelUnloadResult` | [`event.completed.supervisor.unload_courier_parcel.json`](schemas/examples/event.completed.supervisor.unload_courier_parcel.json) |
 | `DeliveryResult` | [`event.completed.courier.deliver_order.json`](schemas/examples/event.completed.courier.deliver_order.json) |
+| `ParcelTransportResult` | [`event.completed.courier.transport_parcel.json`](schemas/examples/event.completed.courier.transport_parcel.json) |
+| `CourierRegistrationResult` | [`event.completed.courier.manage_registration.json`](schemas/examples/event.completed.courier.manage_registration.json) |
+| `CourierRegistryResult` | [`event.completed.courier.inspect_registry.json`](schemas/examples/event.completed.courier.inspect_registry.json) |
 
 Other event examples:
 

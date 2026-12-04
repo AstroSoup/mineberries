@@ -21,18 +21,18 @@ public class DeliveryRepository {
                 """, Instant.class).setParameter("nickname", normalizedNickname).setMaxResults(1).getSingleResultOrNull();
     }
 
-    public void insert(UUID challengeId, UUID taskId, String normalizedNickname, byte[] digest, Instant now) {
+    public void insert(UUID challengeId, UUID taskId, String normalizedNickname, byte[] digest, Instant now, Instant expiresAt) {
         // The challenge may still be queued in the persistence context; the IDENTITY
         // insert needs it, and the task row has already been inserted by TaskManager.
         entities.flush();
-        entities.persist(new DeliveryEntity(challengeId, taskId, normalizedNickname, digest, now));
+        entities.persist(new DeliveryEntity(challengeId, taskId, normalizedNickname, digest, now, expiresAt));
     }
 
     public Delivery current(UUID challengeId) {
         return entities.createQuery("""
                 SELECT new ru.astrosoup.mineberries.auth.persistence.DeliveryRepository$Delivery(
-                    d.taskId, d.codeHash, d.attempts, d.state, d.issuedAt, t.expiresAt)
-                FROM AuthDelivery d JOIN AuthTaskDeadline t ON t.id = d.taskId
+                    d.taskId, d.codeHash, d.attempts, d.state, d.issuedAt, d.expiresAt)
+                FROM AuthDelivery d
                 WHERE d.challengeId = :id ORDER BY d.id DESC
                 """, Delivery.class).setParameter("id", challengeId).setMaxResults(1).getSingleResult();
     }
@@ -55,7 +55,7 @@ public class DeliveryRepository {
 
     public String recipient(UUID taskId) {
         return entities.createQuery("""
-                SELECT c.recipient FROM AuthDelivery d JOIN AuthChallenge c ON c.id = d.challengeId WHERE d.taskId = :tid
+                SELECT d.recipientKey FROM AuthDelivery d WHERE d.taskId = :tid
                 """, String.class).setParameter("tid", taskId).getSingleResultOrNull();
     }
 
@@ -75,7 +75,7 @@ public class DeliveryRepository {
      * @param attempts recorded incorrect attempts for this code
      * @param state delivery state, independent of code validity
      * @param issuedAt when this code was issued
-     * @param expiresAt code-entry deadline stored on the linked task
+     * @param expiresAt code-entry deadline captured at submission, retained independently of the task
      */
     public record Delivery(UUID taskId, byte[] codeHash, int attempts, DeliveryState state, Instant issuedAt,
                            Instant expiresAt) {}
