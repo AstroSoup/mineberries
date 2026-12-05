@@ -10,6 +10,7 @@ import ru.astrosoup.mineberries.messaging.common.TaskEvent;
 import ru.astrosoup.mineberries.messaging.common.TaskProgress;
 import ru.astrosoup.mineberries.messaging.common.dtos.EventDto;
 import ru.astrosoup.mineberries.messaging.common.dtos.MessageDto;
+import ru.astrosoup.mineberries.messaging.courier.model.ParcelPickupProof;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -22,7 +23,6 @@ import tools.jackson.databind.json.JsonMapper;
  */
 public final class TaskCodec {
     private static final String TASK_KIND = "task";
-    private static final int SCHEMA_VERSION = 1;
 
     private final TaskMetaRegistry registry;
     private final ResultMetaRegistry results;
@@ -46,9 +46,10 @@ public final class TaskCodec {
         var payload = new LinkedHashMap<String, Object>();
         for (var p : meta.params()) {
             Object v = p.get(task);
+            if (v == null && p.optional()) continue;
             payload.put(p.name(), v == null ? null : mapper.convertValue(v, Object.class));
         }
-        return new MessageDto(task.id(), TASK_KIND, meta.type(), SCHEMA_VERSION, task.expiresAt(), payload);
+        return new MessageDto(task.id(), TASK_KIND, meta.type(), task.schemaVersion(), task.expiresAt(), payload);
     }
 
     /**
@@ -86,6 +87,11 @@ public final class TaskCodec {
             case PROGRESS  -> {
                 if (!(p.get("stage") instanceof String stage) || stage.isBlank()) {
                     throw new IllegalArgumentException("PROGRESS requires a non-blank stage");
+                }
+                if ("PICKUP2".equals(stage) && meta.type().equals("courier.transport_parcel")) {
+                    var proof = mapper.convertValue(p.get("pickup"), ParcelPickupProof.class);
+                    if (proof == null) throw new IllegalArgumentException("PICKUP2 requires pickup evidence");
+                    yield new TaskEvent.Progress<>(version, new TaskProgress(stage, proof));
                 }
                 yield new TaskEvent.Progress<>(version, new TaskProgress(stage));
             }

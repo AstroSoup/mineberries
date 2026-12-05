@@ -6,6 +6,9 @@ process that runs the Minecraft bot pool. They exchange messages through RabbitM
 
 ## Local stack
 
+For a full deployment with HTTPS, seeded Postman accounts, and an opt-in Minecraft
+acceptance test, see the [local test stand](documentation/test-stand.md).
+
 The development stack runs PostgreSQL 18 and RabbitMQ with the management plugin.
 It creates separate databases and RabbitMQ users for services A and B so the two
 sides do not share credentials.
@@ -95,6 +98,9 @@ behavior or performance on the deployment hardware.
 
 ### How service B reads configuration
 
+See the [Service B runbook](documentation/service-b.md) for the Minecraft
+fixture layout, start commands, versioned safeguards and integration tests.
+
 Service B is a TypeScript/Node process and reads environment variables directly
 through `process.env`. The local values are:
 
@@ -105,8 +111,11 @@ through `process.env`. The local values are:
 | `BOT_RABBITMQ_HOST`, `BOT_RABBITMQ_PORT` | AMQP endpoint |
 | `BOT_RABBITMQ_USERNAME`, `BOT_RABBITMQ_PASSWORD` | bot RabbitMQ credentials |
 | `BOT_RABBITMQ_VHOST` | RabbitMQ vhost |
+| `BOT_CONFIG_FILE` | Bot identities, warehouse areas, optional catalog hints and Ender fixtures |
+| `BOT_STORAGE_KEY` | Base64 32-byte key for encrypted bot DB payloads and courier credentials |
 
-Load `.env` when starting Node, for example:
+Use Node 24 LTS. Build with `npm ci` and `npm run build`, then load `.env`
+when starting Node:
 
 ```bash
 node --env-file=.env build/libs/dist/main.js

@@ -51,6 +51,15 @@ public class DisputeStore extends SqlStore {
                 """, Long.class, "orderId", order, "operation", operation);
     }
 
+    public Long adminLoss(long order, long actor, String reason) {
+        return scalar("""
+                INSERT INTO dispute (order_id, type, description, status, resolution, source, closed_at, admin_id)
+                VALUES (:orderId, 'LOST', 'Operator awarded compensation after verified cargo loss', 'RESOLVED',
+                    :reason, 'ADMIN_LOSS', CURRENT_TIMESTAMP, :actor)
+                ON CONFLICT (order_id) WHERE source = 'ADMIN_LOSS' DO NOTHING RETURNING dispute_id
+                """, Long.class, "orderId", order, "actor", actor, "reason", reason);
+    }
+
     public List<Dispute> list(Long order, Status status, long before, int limit) {
         return rows("""
                 SELECT * FROM dispute WHERE dispute_id < :before

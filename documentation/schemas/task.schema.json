@@ -44,6 +44,24 @@
     }
   },
   "additionalProperties": true,
+  "allOf": [
+    {
+      "if": { "properties": { "schemaVersion": { "const": 2 }, "type": { "const": "courier.transport_parcel" } } },
+      "then": { "properties": { "payload": { "required": ["delivery"] } } }
+    },
+    {
+      "if": { "properties": { "schemaVersion": { "const": 2 }, "type": { "const": "supervisor.reserve_parcel_point" } } },
+      "then": { "properties": { "payload": { "required": ["reusable"] } } }
+    },
+    {
+      "if": { "properties": { "schemaVersion": { "const": 2 }, "type": { "const": "supervisor.load_courier_parcel" } } },
+      "then": { "properties": { "payload": { "required": ["allocationId"] } } }
+    },
+    {
+      "if": { "properties": { "schemaVersion": { "const": 2 }, "type": { "const": "supervisor.unload_courier_parcel" } } },
+      "then": { "properties": { "payload": { "required": ["allocationId", "declaredItems"] } } }
+    }
+  ],
   "oneOf": [
     {
       "properties": {

@@ -15,7 +15,8 @@ administrative role grants administrative reads by default.
 | `/orders` | Orders involving the signed-in user | `status`, `beforeId`, `limit` |
 | `/orders/{orderId}` | Stored order, requested points, payment and confirmation times, and price snapshots for each line | — |
 | `/orders/{orderId}/history` | Recorded status transitions | `afterId`, `limit` |
-| `/admin/orders` | Orders visible to the administrative permission holder | `userId`, `status`, `beforeId`, `limit` |
+| `/orders/{orderId}/events` | Server-Sent Events from committed status history | `Last-Event-ID` request header |
+| `/admin/orders` | Orders visible to the administrative permission holder | `userId`, `status`, `beforeId`, `limit`, RFC 3339 `from` and `to` (up to 31 days) |
 | `/admin/orders/{orderId}` | Same order detail without participant restriction | — |
 | `/admin/orders/{orderId}/history` | Same status history without participant restriction | `afterId`, `limit` |
 
@@ -60,7 +61,7 @@ repositories use JPA over the existing Liquibase schema.
 | `POST /orders` | `order.create` for W2P, `order.intake` for P2W, `order.p2p` for P2P. Requires a caller-scoped `Idempotency-Key`. Returns `201` with ID, current status, goods price, fee and total. |
 | `PUT /orders/{id}/offer` | Named P2P buyer. Body `{"accept":true}` starts collection (`order.create`); `false` refuses (`order.cancel_own`). |
 | `POST /orders/{id}/cancel` | Participant with `order.cancel_own`. `202` acknowledges a request, and does not mean that payment or cargo was returned. |
-| `PUT /orders/{id}/receipt` | P2P buyer with `order.confirm_receipt`, after verified delivery and without an active dispute. |
+| `PUT /orders/{id}/receipt` | W2P/P2P buyer with `order.confirm_receipt`, after verified delivery and without an active dispute. |
 | `PUT /admin/orders/{id}/force-completion` | Non-participating operator with `order.force_complete`. Body `{"reason":"Verified with recipient"}`. Uses the same delivery, dispute and settlement checks as buyer receipt. |
 | `GET /orders/{id}/tracking` | Participant with `order.track`: pickup, death, blocked-drop-off and position observations, dispute hold and verified delivery coordinates. |
 | `GET /admin/orders/{id}/tracking` | Same tracking projection for operators with `orders.view_all`. |
@@ -93,15 +94,26 @@ selection prefers the lowest committed occupancy ratio, breaking ties by
 distance then warehouse ID. These are storage choices, not live courier
 assignments.
 
+Players supply exact chest coordinates; no per-order operator approval is needed.
+The endpoints must be reachable by an ordinary courier, in the same supported
+world, and the manifest must fit one Ender Chest. The configured server still
+decides game-side access. Lease generations protect warehouse parcels. A
+P2P destination may be a nonempty `STOCK` chest with room, but the deposit does
+not purchase or credit platform stock.
+
 ### Reading the workflow
 
-- **W2P:** Payment pending → queued → dispatch → verified delivery → closed.
+- **W2P:** Payment pending → queued → dispatch → verified delivery → receipt → closed.
   Stock is reserved when the order is created, and no order warehouse job is
   issued until funds qualify. W2P completion does not send money to a seller.
-- **P2W:** Queue → exact warehouse parcel → supervisor intake → closed.
-  The purchase is based on verified unload, not courier delivery. An outgoing
-  intake payment can still be pending after the order is closed. Leftovers
-  retain their lease and their own incident.
+- **P2W:** Queue → full verified pickup → buyout authorized → exact warehouse
+  parcel → supervisor intake → closed. The quote is the snapshotted buyout
+  price and is returned as `goodsPrice`; no player payment is required
+  (`totalPrice=0`). B leaves unrelated goods and excess in the source. A
+  authorizes one `INTAKE` payment from the assigned courier's `PICKUP2` proof,
+  not a bare pickup stage. Unload changes stock only. If purchased goods are
+  returned, the order requires reconciliation, not another payment or an
+  automatic clawback. Legacy orders keep their original intake-price rule.
 - **P2P:** Offer → buyer decision → payment pending → queue → delivery →
   receipt or force-completion → financial settlement. The seller receives only
   the quote, not the fee. An empty pickup or a blocked destination followed by

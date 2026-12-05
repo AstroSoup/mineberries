@@ -1,0 +1,25 @@
+{
+  "server": {
+    "host": "mc.astrosoup.ru",
+    "port": 25565,
+    "worlds": { "overworld": "minecraft:overworld" }
+  },
+  "banker": { "nickname": "MBLocalBank", "passwordEnv": "BOT_BANKER_PASSWORD" },
+  "supervisor": { "nickname": "MBLocalStock", "passwordEnv": "BOT_SUPERVISOR_PASSWORD" },
+  "warehouses": [{
+    "warehouseId": 1,
+    "bounds": {
+      "from": { "world": "overworld", "x": 318, "y": 63, "z": -209 },
+      "to": { "world": "overworld", "x": 321, "y": 63, "z": -205 }
+    },
+    "entrance": { "world": "overworld", "x": 318, "y": 63, "z": -205 },
+    "lockers": {
+      "from": { "world": "overworld", "x": 318, "y": 63, "z": -206 },
+      "to": { "world": "overworld", "x": 318, "y": 63, "z": -206 }
+    },
+    "ender": { "fixed": [{ "world": "overworld", "x": 318, "y": 63, "z": -207 }] }
+  }],
+  "gear": { "enderChests": 1, "pickaxeUses": 4, "minFood": 0 },
+  "trustLivePaymentTimestamps": true,
+  "courierKeys": { "local-test": "/setup/courier.pem" }
+}

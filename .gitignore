@@ -9,6 +9,9 @@ build/
 .env
 .env.*
 !.env.example
+!.env.test.example
+/.mineberries-test/
+/config/service-b.local.json
 
 # node
 node_modules

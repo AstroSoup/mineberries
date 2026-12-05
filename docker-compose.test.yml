@@ -1,0 +1,167 @@
+name: mineberries-test
+
+x-logs: &logs
+  driver: fluentd
+  options:
+    fluentd-address: "127.0.0.1:${TEST_LOG_PORT:-24225}"
+    fluentd-async: "true"
+    tag: "mineberries.{{.Name}}"
+
+services:
+  logs:
+    image: fluent/fluent-bit:4.2
+    ports:
+      - "127.0.0.1:${TEST_LOG_PORT:-24225}:24224"
+    volumes:
+      - ./docker/test-stand/fluent-bit.conf:/fluent-bit/etc/fluent-bit.conf:ro
+
+  postgres:
+    image: postgres:18
+    logging: *logs
+    command: ["postgres", "-c", "log_statement=none", "-c", "log_min_error_statement=panic", "-c", "log_error_verbosity=terse", "-c", "log_parameter_max_length_on_error=0"]
+    environment:
+      POSTGRES_DB: ${POSTGRES_ADMIN_DB:-mineberries_local_admin}
+      POSTGRES_USER: ${POSTGRES_ADMIN_USER:-mineberries_local_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:-local-pg-admin}
+      APP_DB_NAME: ${APP_DB_NAME:-mineberries_local}
+      APP_DB_USER: ${APP_DB_USER:-mineberries_app}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-local-pg-app}
+      BOT_DB_NAME: ${BOT_DB_NAME:-mineberries_bots_local}
+      BOT_DB_USER: ${BOT_DB_USER:-mineberries_bots}
+      BOT_DB_PASSWORD: ${BOT_DB_PASSWORD:-local-pg-bots}
+    ports:
+      - "127.0.0.1:${TEST_PG_PORT:-55432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 3s
+      timeout: 4s
+      retries: 25
+
+  rabbitmq:
+    image: rabbitmq:4-management
+    hostname: mineberries-test-rabbitmq
+    logging: *logs
+    environment:
+      RABBITMQ_VHOST: ${RABBITMQ_VHOST:-mineberries_local}
+      RABBITMQ_ADMIN_USER: ${RABBITMQ_ADMIN_USER:-mineberries_local_admin}
+      RABBITMQ_ADMIN_PASSWORD: ${RABBITMQ_ADMIN_PASSWORD:-local-rabbit-admin}
+      RABBITMQ_APP_USER: ${RABBITMQ_APP_USER:-mineberries_app}
+      RABBITMQ_APP_PASSWORD: ${RABBITMQ_APP_PASSWORD:-local-rabbit-app}
+      RABBITMQ_BOT_USER: ${RABBITMQ_BOT_USER:-mineberries_bots}
+      RABBITMQ_BOT_PASSWORD: ${RABBITMQ_BOT_PASSWORD:-local-rabbit-bots}
+    entrypoint: ["/bin/sh", "/opt/mineberries/render-and-start.sh"]
+    command: ["rabbitmq-server"]
+    ports:
+      - "127.0.0.1:${TEST_AMQP_PORT:-5678}:5672"
+      - "127.0.0.1:${TEST_RABBIT_UI_PORT:-15682}:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+      - ./docker/rabbitmq/render-and-start.sh:/opt/mineberries/render-and-start.sh:ro
+      - ./docker/rabbitmq/render-definitions.pl:/opt/mineberries/render-definitions.pl:ro
+      - ./docker/rabbitmq/definitions.template.json:/opt/mineberries/definitions.template.json:ro
+      - ./docker/rabbitmq/rabbitmq.conf:/etc/rabbitmq/conf.d/90-mineberries.conf:ro
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 8s
+      retries: 20
+
+  a:
+    build:
+      context: .
+      dockerfile: Dockerfile.service-a
+    logging: *logs
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${APP_DB_NAME:-mineberries_local}
+      SPRING_DATASOURCE_USERNAME: ${APP_DB_USER:-mineberries_app}
+      SPRING_DATASOURCE_PASSWORD: ${APP_DB_PASSWORD:-local-pg-app}
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_APP_USER:-mineberries_app}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_APP_PASSWORD:-local-rabbit-app}
+      SPRING_RABBITMQ_VIRTUAL_HOST: ${RABBITMQ_VHOST:-mineberries_local}
+      SPRING_TASK_SCHEDULING_POOL_SIZE: 4
+      MINEBERRIES_AUTH_OTP_KEY: ${MINEBERRIES_AUTH_OTP_KEY:?run the test stand initializer}
+      MINEBERRIES_COURIER_CREDENTIAL_PUBLIC_KEY: ${MINEBERRIES_COURIER_CREDENTIAL_PUBLIC_KEY:?run the test stand initializer}
+      MINEBERRIES_COURIER_CREDENTIAL_KEY_ID: local-test
+      MINEBERRIES_DELIVERY_P2P_FEE: ${TEST_P2P_FEE:-0.50}
+      MINEBERRIES_DELIVERY_WORLDS: overworld
+      MINEBERRIES_OUTBOX_RELAY_INTERVAL: 150ms
+      MINEBERRIES_COURIER_REGISTRY_INTERVAL: 5s
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      logs: { condition: service_started }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/actuator/health"]
+      interval: 4s
+      timeout: 4s
+      retries: 25
+      start_period: 10s
+
+  b:
+    image: mineberries-service-b:local-test
+    build:
+      context: .
+      dockerfile: Dockerfile.service-b
+    logging: *logs
+    environment:
+      BOT_DB_HOST: postgres
+      BOT_DB_NAME: ${BOT_DB_NAME:-mineberries_bots_local}
+      BOT_DB_USER: ${BOT_DB_USER:-mineberries_bots}
+      BOT_DB_PASSWORD: ${BOT_DB_PASSWORD:-local-pg-bots}
+      BOT_RABBITMQ_HOST: rabbitmq
+      BOT_RABBITMQ_USERNAME: ${RABBITMQ_BOT_USER:-mineberries_bots}
+      BOT_RABBITMQ_PASSWORD: ${RABBITMQ_BOT_PASSWORD:-local-rabbit-bots}
+      BOT_RABBITMQ_VHOST: ${RABBITMQ_VHOST:-mineberries_local}
+      BOT_CONFIG_FILE: /setup/service-b.json
+      BOT_STORAGE_KEY: ${BOT_STORAGE_KEY:?run the test stand initializer}
+      BOT_MC_HOST: ${BOT_MC_HOST:-mc.astrosoup.ru}
+      BOT_MC_PORT: ${BOT_MC_PORT:-25565}
+      BOT_BANKER_NICKNAME: ${BOT_BANKER_NICKNAME:-MBLocalBank}
+      BOT_SUPERVISOR_NICKNAME: ${BOT_SUPERVISOR_NICKNAME:-MBLocalStock}
+      BOT_BANKER_PASSWORD: ${BOT_BANKER_PASSWORD:-}
+      BOT_SUPERVISOR_PASSWORD: ${BOT_SUPERVISOR_PASSWORD:-}
+      BOT_BANKER_AUTHME_REGISTER: ${BOT_BANKER_AUTHME_REGISTER:-true}
+      BOT_SUPERVISOR_AUTHME_REGISTER: ${BOT_SUPERVISOR_AUTHME_REGISTER:-true}
+      BOT_HEALTH_HOST: 0.0.0.0
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      logs: { condition: service_started }
+    ports:
+      - "127.0.0.1:${TEST_B_HEALTH_PORT:-8091}:8091"
+    volumes:
+      - ${TEST_B_CONFIG:-./config/service-b.test.json}:/setup/service-b.json:ro
+      - ./.mineberries-test/courier.pem:/setup/courier.pem:ro
+
+  gateway:
+    image: caddy:2-alpine
+    depends_on:
+      a: { condition: service_healthy }
+    ports:
+      - "127.0.0.1:${TEST_HTTPS_PORT:-8443}:8443"
+    volumes:
+      - ./docker/test-stand/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./.mineberries-test/localhost.crt:/setup/localhost.crt:ro
+      - ./.mineberries-test/localhost.key:/setup/localhost.key:ro
+
+  fixtures:
+    image: mineberries-service-b:local-test
+    profiles: ["tools"]
+    command: ["node", "docker/test-stand/seed.mjs"]
+    env_file: .env.test
+    environment:
+      TEST_API_URL: http://a:8080
+      TEST_DB_HOST: postgres
+    volumes:
+      - ./docker/test-stand:/app/docker/test-stand:ro
+    depends_on:
+      a: { condition: service_healthy }
+      b: { condition: service_started }
+
+volumes:
+  postgres-data:
+  rabbitmq-data:

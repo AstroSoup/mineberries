@@ -1,0 +1,16 @@
+{
+  "messageId": "5a33af31-4b4f-4826-8fc5-986837fa7851",
+  "version": 2,
+  "type": "PROGRESS",
+  "occurredAt": "2026-12-05T14:00:17.200Z",
+  "payload": {
+    "stage": "PICKUP2",
+    "pickup": {
+      "orderId": 108,
+      "courierNickname": "Courier_1",
+      "container": { "world": "overworld", "x": 200, "y": 63, "z": -176 },
+      "items": [{ "itemId": 1, "material": "stone", "quantity": 64 }],
+      "observedAt": "2026-12-05T14:00:17.189Z"
+    }
+  }
+}

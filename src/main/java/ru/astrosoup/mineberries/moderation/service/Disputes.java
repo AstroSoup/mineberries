@@ -112,6 +112,24 @@ public class Disputes {
         operations.audit(actor, order.orderId(), "DISPUTE_DECIDED", "Decided dispute " + id);
     }
 
+    /** The direct loss workflow still records a case and uses the same single-payment obligation path. */
+    public void compensateLoss(SessionIdentity caller, long id, long recipient, BigDecimal amount, String reason) {
+        long actor = access.require(caller, "compensation.assign");
+        access.require(caller, "dispute.resolve");
+        var order = orders.get(id, true);
+        if (order.involves(actor)) throw ApiProblem.forbidden();
+        if (!orders.verifiedLoss(id)) throw ApiProblem.conflict("cargo_loss_not_verified");
+        if (!order.involves(recipient)) throw ApiProblem.invalid();
+        if (access.profile(recipient, true).status().equals("DELETED")) throw ApiProblem.conflict("account_deleted");
+        var value = ApiProblem.money(amount);
+        var dispute = rows.adminLoss(id, actor, ApiProblem.text(reason, 4000));
+        if (dispute == null) throw ApiProblem.conflict("loss_award_already_authorized");
+        var award = rows.award(dispute, actor, recipient, value);
+        payments.compensate(award);
+        notifyParties(order, "Compensation " + award + " authorized for order " + id);
+        operations.audit(actor, id, "COMPENSATION_AUTHORIZED", "Approved verified-loss award " + award);
+    }
+
     @Transactional(readOnly = true)
     public List<Evidence> evidence(SessionIdentity caller, long id) {
         authorizeRead(caller, id);

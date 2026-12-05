@@ -14,6 +14,9 @@ design gaps below were resolved. Keep these distinctions when deploying:
   B attempts recovery under the original task ID and reports the verified
   disposition. Verify that B enforces world/container access and assigns only
   authorized registered couriers. No production fallbacks simulate these facts.
+- **Live check:** The [test stand](test-stand.md) defines a real Minecraft
+  W2P → P2W → P2P scenario. For new P2W orders, the quoted payout starts on
+  verified full pickup; unload is separate stock-accounting evidence.
 - **Unresolved states:** Uncertain transfers, unknown custody, stale courier
   state, unverified parcel release, and old rows without workflow links remain
   fenced. Resolving a report or dispute is not proof of game-world effects.
@@ -189,5 +192,6 @@ reserve → collect → dispatch → verify delivery → close for W2P. Then ver
 P2W receipt/payout and P2P offer/receipt/refund. Include duplicate and reordered
 events, a restart after pickup, empty pickup versus blocked-return settlement,
 and receipt racing force-completion or a dispute. Assert order, stock, custody,
-payment and task rows together, including **no P2W payout before verified
-unload, no automatic P2W loss compensation, and no W2P seller payout**.
+payment and task rows together. Under the current rules verify **one P2W
+buyout after full verified pickup, no second payout at unload, no automatic
+P2W loss compensation, and no W2P seller payout**.

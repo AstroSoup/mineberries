@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import ru.astrosoup.mineberries.messaging.courier.model.CourierSignal.Live;
 import ru.astrosoup.mineberries.messaging.courier.model.CourierSignal.Position;
+import ru.astrosoup.mineberries.messaging.courier.model.ParcelPickupProof;
 import ru.astrosoup.mineberries.messaging.courier.results.ParcelTransportResult;
 
 /** Courier administration and order-scoped observations, with no credential data. */
@@ -21,7 +22,7 @@ public final class BotViews {
     /** Durable dispatch of one order, including milestones independent of the last progress string. */
     public record Dispatch(UUID taskId, long orderId, String courier, Instant startedAt, Instant acceptedAt,
                            Instant pickedUpAt, Instant blockedAt, Instant deathAt, Location location,
-                           Instant terminalAt, ParcelTransportResult report, boolean inconsistent) {
+                           Instant terminalAt, ParcelTransportResult report, boolean inconsistent, ParcelPickupProof pickupProof) {
         public boolean terminal() { return terminalAt != null; }
     }
 

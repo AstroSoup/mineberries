@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -69,6 +70,9 @@ class DeliveryWorkflowIntegrationTest extends AbstractMarketplaceIntegrationTest
         String bot = readyCourier();
         UUID task = dispatch(id);
         move(task, id, bot, "DELIVERED", "NONE", block(fixture.world, 40), amounts(fixture, 4), amounts(fixture, 4), false, 2);
+        expectState(id, "DELIVERED");
+        assertThat(jdbc.sql("SELECT status FROM payment WHERE order_id = ?").param(id).query(String.class).single()).isEqualTo("FROZEN");
+        write(buyer, put("/orders/{id}/receipt", id)).andExpect(status().isNoContent());
         expectState(id, "COMPLETED");
         assertThat(balance(fixture, "quantity")).isEqualTo(8);
         assertThat(balance(fixture, "reserved_quantity")).isZero();
@@ -104,34 +108,67 @@ class DeliveryWorkflowIntegrationTest extends AbstractMarketplaceIntegrationTest
     }
 
     @Test
-    void warehouseIntakePaysOnlyAfterSupervisorUndertakesTheVerifiedUnload() throws Exception {
+    void warehouseBuyoutUsesTheQuoteAtVerifiedPickupAndUnloadNeverPaysAgain() throws Exception {
         var fixture = goods(0);
         var seller = account("SELLER");
         long id = create(seller, UUID.randomUUID().toString(), Map.of("type", "PLAYER_TO_WAREHOUSE",
                 "pickup", block(fixture.world, 2), "items", List.of(Map.of("itemId", fixture.item, "quantity", 5))));
+        var admin = account("ADMIN");
+        jdbc.sql("UPDATE item SET buyout_price = 6 WHERE item_id = ?").param(fixture.item).update();
+        read(seller, get("/orders/{id}", id)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.goodsPrice").value(20.0)).andExpect(jsonPath("$.order.totalPrice").value(0.0));
         var parcel = prepareWarehouse(id, fixture, 5, false);
         String bot = readyCourier();
         UUID task = dispatch(id);
         assertThat(mapper.readTree(jdbc.sql("SELECT payload::text FROM task WHERE task_id = ?").param(task).query(String.class).single())
                 .get("allowFallback").asBoolean()).isFalse();
-        var cargo = amounts(fixture, 7);
-        move(task, id, bot, "DELIVERED", "NONE", parcel, cargo, cargo, false, 1);
-        UUID unload = warehouseTask(id, "INTAKE");
+        var cargo = amounts(fixture, 5);
+        publish(task, 0, "ACCEPTED", clock.instant(), Map.of("bot", bot));
+        expectState(id, "ASSIGNED");
+        var at = clock.instant();
+        var proof = Map.of("orderId", id, "courierNickname", bot, "container", block(fixture.world, 2),
+                "items", cargo, "observedAt", at.toString());
+        publish(task, 1, "PROGRESS", at, Map.of("stage", "PICKUP1"));
+        var wrong = new HashMap<>(proof);
+        wrong.put("items", amounts(fixture, 4));
+        publish(task, 2, "PROGRESS", at, Map.of("stage", "PICKUP2", "pickup", wrong));
+        wrong.put("items", cargo);
+        wrong.put("container", block(fixture.world, 3));
+        publish(task, 3, "PROGRESS", at, Map.of("stage", "PICKUP2", "pickup", wrong));
+        wrong.put("container", proof.get("container"));
+        wrong.put("courierNickname", "DifferentBot");
+        publish(task, 4, "PROGRESS", at, Map.of("stage", "PICKUP2", "pickup", wrong));
+        await().atMost(WAIT).until(() -> jdbc.sql("SELECT last_event_version FROM task WHERE task_id = ?")
+                .param(task).query(Long.class).single() >= 4);
+        assertThat(jdbc.sql("SELECT pickup_proof IS NULL AND picked_up_at IS NULL FROM courier_dispatch WHERE order_id = ?")
+                .param(id).query(Boolean.class).single()).isTrue();
         assertThat(jdbc.sql("SELECT count(*) FROM financial_operation WHERE order_id = ?").param(id).query(Long.class).single()).isZero();
-        complete(unload, 0, Map.of("parcelPoint", parcel, "unloadedItems", amounts(fixture, 6), "remainingItems",
-                amounts(fixture, 1), "unloadedAt", clock.instant().toString()));
+
+        publish(task, 5, "PROGRESS", at, Map.of("stage", "PICKUP2", "pickup", proof));
         UUID payment = moneyTask(id, "INTAKE");
-        expectState(id, "COMPLETED");
-        assertThat(balance(fixture, "quantity")).isEqualTo(5);
+        expectState(id, "IN_TRANSIT");
         assertThat(financial(id, "INTAKE", "amount").toString()).isEqualTo("20.00");
+        assertThat(jdbc.sql("SELECT count(*) FROM warehouse_work WHERE order_id = ? AND kind = 'INTAKE'")
+                .param(id).query(Long.class).single()).isZero();
+        write(seller, post("/orders/{id}/cancel", id)).andExpect(status().isConflict());
         confirmPayment(payment, seller, 20);
+        publish(task, 5, "PROGRESS", at, Map.of("stage", "PICKUP2", "pickup", proof));
+        publish(task, 6, "PROGRESS", at, Map.of("stage", "PICKUP2", "pickup", proof));
+        move(task, id, bot, "DELIVERED", "NONE", parcel, cargo, cargo, false, 7);
+        UUID unload = warehouseTask(id, "INTAKE");
+        complete(unload, 0, Map.of("parcelPoint", parcel, "unloadedItems", amounts(fixture, 4), "remainingItems",
+                amounts(fixture, 1), "unloadedAt", clock.instant().toString(), "storage",
+                Map.of("stockedItems", amounts(fixture, 4), "quarantinedItems", List.of())));
+        expectState(id, "COMPLETED");
+        assertThat(balance(fixture, "quantity")).isEqualTo(4);
+        assertThat(financial(id, "INTAKE", "amount").toString()).isEqualTo("20.00");
         assertThat(jdbc.sql("SELECT cleared_at IS NULL FROM warehouse_parcel WHERE order_id = ?")
                 .param(id).query(Boolean.class).single()).isTrue();
-        var admin = account("ADMIN");
         write(seller, post("/admin/orders/{id}/parcel/release", id)).andExpect(status().isForbidden());
         read(admin, get("/admin/orders/{id}/logistics", id)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.courier.report.disposition").value("DELIVERED"))
-                .andExpect(jsonPath("$.warehouse[?(@.kind == 'INTAKE')]").isNotEmpty());
+                 .andExpect(jsonPath("$.courier.report.disposition").value("DELIVERED"))
+                 .andExpect(jsonPath("$.courier.pickupProof.items[0].quantity").value(5))
+                 .andExpect(jsonPath("$.warehouse[?(@.kind == 'INTAKE')]").isNotEmpty());
         write(admin, post("/admin/orders/{id}/parcel/release", id)).andExpect(status().isAccepted());
         var release = warehouseTask(id, "RELEASE");
         complete(release, 0, Map.of("allocationId", warehouseTask(id, "ALLOCATE").toString()));
@@ -139,6 +176,31 @@ class DeliveryWorkflowIntegrationTest extends AbstractMarketplaceIntegrationTest
                 .param(id).query(Boolean.class).single());
         assertThat(jdbc.sql("SELECT count(*) FROM financial_operation WHERE order_id = ? AND kind = 'INTAKE'")
                 .param(id).query(Long.class).single()).isOne();
+    }
+
+    @Test
+    void aTerminalReplayOfPickupProofStillPaysBeforeIntake() throws Exception {
+        var fixture = goods(0);
+        var seller = account("SELLER");
+        var pickup = block(fixture.world, 2);
+        long id = create(seller, UUID.randomUUID().toString(), Map.of("type", "PLAYER_TO_WAREHOUSE",
+                "pickup", pickup, "items", List.of(Map.of("itemId", fixture.item, "quantity", 5))));
+        var parcel = prepareWarehouse(id, fixture, 5, false);
+        String bot = readyCourier();
+        var task = dispatch(id);
+        var at = clock.instant();
+        var cargo = amounts(fixture, 5);
+        var proof = Map.of("orderId", id, "courierNickname", bot, "container", pickup,
+                "items", cargo, "observedAt", at.toString());
+        complete(task, 3, Map.of("orderId", id, "courierNickname", bot, "container", parcel, "usedFallback", false,
+                "disposition", "DELIVERED", "reason", "NONE", "pickedUpItems", cargo, "locatedItems", cargo,
+                "finishedAt", at.toString(), "pickup", proof));
+        moneyTask(id, "INTAKE");
+        warehouseTask(id, "INTAKE");
+        publish(task, 1, "PROGRESS", at, Map.of("stage", "PICKUP2", "pickup", proof));
+        expectState(id, "INTAKE");
+        assertThat(financial(id, "INTAKE", "amount").toString()).isEqualTo("20.00");
+        assertThat(jdbc.sql("SELECT count(*) FROM stock_item WHERE item_id = ?").param(fixture.item).query(Long.class).single()).isZero();
     }
 
     @Test

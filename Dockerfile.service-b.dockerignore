@@ -1,0 +1,11 @@
+**
+!package.json
+!package-lock.json
+!tsconfig.json
+!src/
+!src/main/
+!src/main/typescript/
+!src/main/typescript/**
+!documentation/
+!documentation/schemas/
+!documentation/schemas/*.json

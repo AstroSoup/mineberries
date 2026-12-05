@@ -1,5 +1,9 @@
 package ru.astrosoup.mineberries.delivery.service;
 
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.function.ToLongFunction;
 
@@ -40,10 +44,24 @@ public class OrderReads {
 
     public OrderViews.Page<OrderViews.Summary> list(SessionIdentity caller, Audience audience, Long userId,
                                                     OrderViews.Status status, Long beforeId, int limit) {
+        return list(caller, audience, userId, status, beforeId, limit, null, null);
+    }
+
+    public OrderViews.Page<OrderViews.Summary> list(SessionIdentity caller, Audience audience, Long userId,
+                                                    OrderViews.Status status, Long beforeId, int limit, Instant from, Instant to) {
         var participant = scope(caller, audience, userId);
         requirePositive(beforeId);
         requireLimit(limit);
-        return page(orders.list(participant, status, beforeId, limit + 1), limit, OrderViews.Summary::orderId);
+        if ((from == null) != (to == null) || from != null && (!from.isBefore(to) || from.isBefore(Instant.EPOCH)
+                || to.isAfter(Instant.parse("2200-01-01T00:00:00Z")) ||
+                Duration.between(from, to).compareTo(Duration.ofDays(31)) > 0)) {
+            throw new OrderReadProblem(HttpStatus.BAD_REQUEST, "invalid_order_query");
+        }
+        return page(orders.list(participant, status, beforeId, limit + 1, utc(from), utc(to)), limit, OrderViews.Summary::orderId);
+    }
+
+    private static LocalDateTime utc(Instant value) {
+        return value == null ? null : LocalDateTime.ofInstant(value, ZoneOffset.UTC);
     }
 
     public OrderViews.Detail detail(SessionIdentity caller, Audience audience, long orderId) {

@@ -1,0 +1,11 @@
+{
+	admin off
+	auto_https off
+}
+
+https://:8443 {
+	tls /setup/localhost.crt /setup/localhost.key
+	reverse_proxy a:8080 {
+		flush_interval -1
+	}
+}

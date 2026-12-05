@@ -73,6 +73,9 @@ public abstract class AbstractTask<R> {
         return null;
     }
 
+    /** Wire payload version for this task instance. */
+    public int schemaVersion() { return 1; }
+
     /** Optional local deadline for the bot to accept this task. */
     public Instant acceptBy() {
         return null;

@@ -18,12 +18,12 @@ import tools.jackson.databind.ObjectMapper;
  */
 public record ResultMeta(String type, Class<?> resultClass, List<TaskMeta.Param> params, Constructor<?> constructor) {
 
-    /** Builds a result instance from a COMPLETED payload. Every @Property key must be present. */
+    /** Builds a result instance from a COMPLETED payload. Required properties must be present. */
     public Object create(Map<String, Object> payload, ObjectMapper mapper) {
         Object[] args = new Object[params.size()];
         for (int i = 0; i < args.length; i++) {
             TaskMeta.Param p = params.get(i);
-            if (!payload.containsKey(p.name()))
+            if (!payload.containsKey(p.name()) && !p.optional())
                 throw new IllegalStateException("Missing property \"" + p.name() + "\" in result " + type);
             Field f = p.field();
             args[i] = mapper.convertValue(payload.get(p.name()), mapper.constructType(f.getGenericType()));

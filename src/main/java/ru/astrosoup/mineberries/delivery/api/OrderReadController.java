@@ -1,5 +1,7 @@
 package ru.astrosoup.mineberries.delivery.api;
 
+import java.time.Instant;
+
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -71,8 +73,9 @@ class OrderReadController {
     OrderViews.Page<OrderViews.Summary> adminOrders(@AuthenticationPrincipal SessionIdentity caller,
             @RequestParam(required = false) Long userId, @RequestParam(required = false) OrderViews.Status status,
             @RequestParam(required = false) Long beforeId,
-            @Parameter(description = "Page size, 1–100") @RequestParam(defaultValue = DEFAULT_LIMIT) int limit) {
-        return reads.list(caller, ADMIN, userId, status, beforeId, limit);
+            @Parameter(description = "Page size, 1–100") @RequestParam(defaultValue = DEFAULT_LIMIT) int limit,
+            @RequestParam(required = false) Instant from, @RequestParam(required = false) Instant to) {
+        return reads.list(caller, ADMIN, userId, status, beforeId, limit, from, to);
     }
 
     @GetMapping("/admin/orders/{orderId}")

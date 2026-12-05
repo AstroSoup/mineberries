@@ -11,7 +11,44 @@
         "orderId": { "type": "integer", "minimum": 1 },
         "pickupContainer": { "$ref": "common.schema.json#/$defs/worldPoint" },
         "dropoffContainer": { "$ref": "common.schema.json#/$defs/worldPoint" },
-        "allowFallback": { "type": "boolean" }
+        "allowFallback": { "type": "boolean" },
+        "delivery": {
+          "type": "object",
+          "required": ["items", "pickupAllocationId", "dropoffAllocationId"],
+          "properties": {
+            "items": { "$ref": "#/$defs/declaredItems" },
+            "pickupAllocationId": { "anyOf": [{ "$ref": "common.schema.json#/$defs/uuid" }, { "type": "null" }] },
+            "dropoffAllocationId": { "anyOf": [{ "$ref": "common.schema.json#/$defs/uuid" }, { "type": "null" }] },
+            "purchaseAtPickup": { "type": "boolean", "default": false }
+          },
+          "if": { "required": ["purchaseAtPickup"], "properties": { "purchaseAtPickup": { "const": true } } },
+          "then": {
+            "properties": {
+              "pickupAllocationId": { "type": "null" },
+              "dropoffAllocationId": { "$ref": "common.schema.json#/$defs/uuid" }
+            }
+          }
+        }
+      }
+    },
+    "declaredItems": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": {
+        "$ref": "common.schema.json#/$defs/itemAmount",
+        "properties": { "itemId": { "type": "integer" } }
+      }
+    },
+    "parcelPickupProof": {
+      "type": "object",
+      "required": ["orderId", "courierNickname", "container", "items", "observedAt"],
+      "properties": {
+        "orderId": { "type": "integer", "minimum": 1 },
+        "courierNickname": { "$ref": "common.schema.json#/$defs/nickname" },
+        "container": { "$ref": "common.schema.json#/$defs/worldPoint" },
+        "items": { "$ref": "#/$defs/declaredItems" },
+        "observedAt": { "$ref": "common.schema.json#/$defs/instant" }
       }
     },
     "parcelTransportResult": {
@@ -24,6 +61,7 @@
         "disposition": { "enum": ["DELIVERED", "EMPTY_PICKUP", "NOT_PICKED_UP", "RETURNED", "LOST", "UNRESOLVED"] },
         "reason": { "enum": ["NONE", "BLOCKED_DROPOFF", "CANCELLATION"] },
         "container": { "anyOf": [{ "$ref": "common.schema.json#/$defs/worldPoint" }, { "type": "null" }] },
+        "pickup": { "$ref": "#/$defs/parcelPickupProof" },
         "usedFallback": { "type": "boolean" },
         "pickedUpItems": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/itemAmount" } },
         "locatedItems": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/itemAmount" } },
@@ -113,7 +151,8 @@
       "required": ["warehouseId", "minimumSlots"],
       "properties": {
         "warehouseId": { "type": "integer", "minimum": 1 },
-        "minimumSlots": { "type": "integer", "minimum": 1, "maximum": 2147483647 }
+        "minimumSlots": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
+        "reusable": { "const": true }
       },
       "additionalProperties": true
     },
@@ -175,6 +214,7 @@
       "properties": {
         "warehouseId": { "type": "integer", "minimum": 1 },
         "parcelPoint": { "$ref": "common.schema.json#/$defs/worldPoint" },
+        "allocationId": { "$ref": "common.schema.json#/$defs/uuid" },
         "items": {
           "type": "array",
           "minItems": 1,
@@ -188,7 +228,12 @@
       "required": ["warehouseId", "parcelPoint"],
       "properties": {
         "warehouseId": { "type": "integer", "minimum": 1 },
-        "parcelPoint": { "$ref": "common.schema.json#/$defs/worldPoint" }
+        "parcelPoint": { "$ref": "common.schema.json#/$defs/worldPoint" },
+        "allocationId": { "$ref": "common.schema.json#/$defs/uuid" },
+        "declaredItems": {
+          "type": "array", "maxItems": 100,
+          "items": { "$ref": "common.schema.json#/$defs/itemAmount" }
+        }
       },
       "additionalProperties": true
     },
@@ -286,7 +331,15 @@
           "type": "array",
           "items": { "$ref": "common.schema.json#/$defs/itemAmount" }
         },
-        "unloadedAt": { "$ref": "common.schema.json#/$defs/instant" }
+        "unloadedAt": { "$ref": "common.schema.json#/$defs/instant" },
+        "storage": {
+          "type": "object",
+          "required": ["stockedItems", "quarantinedItems"],
+          "properties": {
+            "stockedItems": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/itemAmount" } },
+            "quarantinedItems": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/itemAmount" } }
+          }
+        }
       },
       "additionalProperties": true
     },
@@ -347,8 +400,11 @@
       "type": "object",
       "required": ["stage"],
       "properties": {
-        "stage": { "$ref": "common.schema.json#/$defs/nonBlank", "maxLength": 100 }
+        "stage": { "$ref": "common.schema.json#/$defs/nonBlank", "maxLength": 100 },
+        "pickup": { "$ref": "#/$defs/parcelPickupProof" }
       },
+      "if": { "properties": { "stage": { "const": "PICKUP2" } } },
+      "then": { "required": ["pickup"] },
       "additionalProperties": true
     },
     "failedEventPayload": {

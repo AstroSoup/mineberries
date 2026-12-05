@@ -22,6 +22,7 @@ import ru.astrosoup.mineberries.delivery.persistence.OrderScope;
 import ru.astrosoup.mineberries.messaging.common.TaskManager;
 import ru.astrosoup.mineberries.messaging.common.domain.WorldPoint;
 import ru.astrosoup.mineberries.messaging.courier.results.ParcelTransportResult.Reason;
+import ru.astrosoup.mineberries.messaging.courier.tasks.TransportParcel;
 import ru.astrosoup.mineberries.moderation.service.Disputes;
 import ru.astrosoup.mineberries.moderation.service.Operations;
 import ru.astrosoup.mineberries.payments.model.FinancialOperation.Kind;
@@ -93,6 +94,10 @@ public class OrderWorkflow {
         long actor = access.require(caller, "order.cancel_own");
         var order = owned(id, actor);
         if (order.status() == Status.CANCELLING || order.status() == Status.CANCELLED) return;
+        if (order.purchaseAtPickup()) {
+            var dispatch = dispatches.find(id);
+            if (dispatch != null && dispatch.pickupProof() != null) throw ApiProblem.conflict("pickup_already_purchased");
+        }
         if (order.status() == Status.OFFERED) {
             advanceTo(order, Status.CANCELLED, "Participant withdrew the offer");
         } else {
@@ -110,7 +115,7 @@ public class OrderWorkflow {
             if (order.involves(actor)) throw ApiProblem.forbidden();
             ApiProblem.text(reason, 4000);
         } else if (actor != order.buyer()) throw ApiProblem.forbidden();
-        if (order.route() != Route.PLAYER_TO_PLAYER || order.status() != Status.DELIVERED) {
+        if (!order.paidRoute() || order.status() != Status.DELIVERED) {
             throw ApiProblem.conflict("receipt_not_available");
         }
         if (disputes.held(id)) throw ApiProblem.conflict("dispute_holds_order");
@@ -170,7 +175,7 @@ public class OrderWorkflow {
             case SETTLING -> settle(order);
             case CARGO_LOST -> {
                 if (order.paidRoute()) settle(order);
-                else if (!disputes.held(id)) advanceTo(order, Status.CANCELLED, "Intake cancelled after verified loss; no purchase");
+                else if (!disputes.held(id)) advanceTo(order, Status.CANCELLED, "Intake closed after verified loss");
             }
             default -> { /* Waiting for a player/operator, unmanaged legacy data, or already closed. */ }
         }
@@ -258,7 +263,11 @@ public class OrderWorkflow {
             return;
         }
 
-        if (dispatches.submit(id, pickup, dropoff, order.paidRoute())) {
+        var allocationId = order.usesWarehouse() ? warehouses.work(id, WorkKind.ALLOCATE).taskId() : null;
+        var delivery = new TransportParcel.Delivery(rows.manifest(id),
+                order.route() == Route.WAREHOUSE_TO_PLAYER ? allocationId : null,
+                order.route() == Route.PLAYER_TO_WAREHOUSE ? allocationId : null, order.purchaseAtPickup());
+        if (dispatches.submit(id, pickup, dropoff, false, delivery)) {
             advanceTo(order, Status.DISPATCHED, "Courier work enqueued with a live dispatch slot");
         }
     }
@@ -267,6 +276,11 @@ public class OrderWorkflow {
         if (dispatch == null) {
             review(order, "Dispatch link is missing");
             return;
+        }
+        // Dispatches persists only request-bound proof. Later custody problems do not undo the buyout.
+        boolean acquired = order.purchaseAtPickup() && dispatch.pickupProof() != null;
+        if (acquired && order.goods().signum() > 0 && payments.operation(order.id(), Kind.INTAKE) == null) {
+            payments.intake(order.id(), order.goods());
         }
         if (!dispatch.terminal()) {
             if (order.status() == Status.CANCELLING) return;
@@ -279,9 +293,12 @@ public class OrderWorkflow {
         WorldPoint pickup = order.route() == Route.WAREHOUSE_TO_PLAYER ? warehouses.parcel(id) : points.find(order.pickupId());
         WorldPoint dropoff = order.route() == Route.PLAYER_TO_WAREHOUSE ? warehouses.parcel(id) : points.find(order.dropoffId());
         var outcome = CustodyEvidence.verify(dispatch, pickup, dropoff, order.paidRoute(), order.cancelRequestedAt() != null,
-                order.route() == Route.PLAYER_TO_WAREHOUSE ? null : rows.manifest(id));
+                order.route() == Route.PLAYER_TO_WAREHOUSE && !order.purchaseAtPickup() ? null : rows.manifest(id));
         switch (outcome) {
-            case DELIVERED -> delivered(order, dispatch.report().container());
+            case DELIVERED -> {
+                if (order.purchaseAtPickup() && !acquired) review(order, "Intake delivery has no verified purchase pickup");
+                else delivered(order, dispatch.report().container());
+            }
             case NOT_PICKED_UP -> {
                 if (order.route() == Route.WAREHOUSE_TO_PLAYER) restock(order, Plan.CANCEL);
                 else cancelWithoutCargoMovement(order, Plan.CANCEL);
@@ -293,7 +310,11 @@ public class OrderWorkflow {
             case RETURNED -> {
                 var plan = dispatch.report().reason() == Reason.BLOCKED_DROPOFF ? Plan.BLOCKED_RETURN : Plan.CANCEL;
                 if (order.route() == Route.WAREHOUSE_TO_PLAYER) restock(order, plan);
-                else cancelWithoutCargoMovement(order, plan);
+                else if (acquired) {
+                    warehouses.release(id);
+                    warehouses.clearParcel(id);
+                    review(order, "Goods purchased at pickup were returned; reconcile the existing purchase");
+                } else cancelWithoutCargoMovement(order, plan);
             }
             case LOST -> lost(order);
             case UNRESOLVED -> review(order, "Courier could not establish complete parcel custody");
@@ -307,7 +328,7 @@ public class OrderWorkflow {
             case WAREHOUSE_TO_PLAYER -> {
                 warehouses.releaseReturnSpace(id);
                 warehouses.clearParcel(id);
-                plan(order, Plan.COMPLETE, Status.SETTLING, "Warehouse delivery verified");
+                advanceTo(order, Status.DELIVERED, "Warehouse delivery verified; buyer receipt required");
             }
             case PLAYER_TO_WAREHOUSE -> {
                 warehouses.unload(id, true);

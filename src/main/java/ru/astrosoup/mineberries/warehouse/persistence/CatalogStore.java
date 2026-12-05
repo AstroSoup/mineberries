@@ -116,8 +116,11 @@ public class CatalogStore extends SqlStore {
 
     public List<OrderLine> intakePrices(long order) {
         return rows("""
-                SELECT i.item_id, i.mc_material, i.stack_size, i.buyout_price, oi.quantity
-                FROM order_item oi JOIN item i USING (item_id) WHERE oi.order_id = :id ORDER BY i.item_id
+                SELECT i.item_id, i.mc_material, i.stack_size,
+                    CASE WHEN w.purchase_at_pickup THEN oi.unit_price ELSE i.buyout_price END AS buyout_price, oi.quantity
+                FROM order_item oi JOIN item i USING (item_id)
+                LEFT JOIN delivery_workflow w ON w.order_id = oi.order_id
+                WHERE oi.order_id = :id ORDER BY i.item_id
                 """, "id", order).stream().map(r -> new OrderLine(r.get("item_id", Long.class),
                 r.get("mc_material", String.class), r.get("stack_size", Number.class).intValue(),
                 r.get("buyout_price", BigDecimal.class), r.get("quantity", Integer.class))).toList();

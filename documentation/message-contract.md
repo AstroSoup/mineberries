@@ -189,6 +189,42 @@ knows which result shape to expect.
 | `courier.manage_registration` | `nickname`, `action`, `credential` | `CourierRegistrationResult`: `nickname`, `action` | none |
 | `courier.inspect_registry` | `{}` | `CourierRegistryResult`: `observedAt`, `couriers` | none |
 
+### Version 2 delivery and warehouse work
+
+Upgrade A and B together. Version 1 remains readable for recovery; drain old orders before
+turning on reusable lockers. Version 2 does not change the banker, inventory or registration
+contracts. It adds these fields to the existing task types:
+
+| Task | Version 2 additions |
+| --- | --- |
+| `supervisor.reserve_parcel_point` | `reusable: true`. The task UUID is the generation for this particular lease. |
+| `supervisor.load_courier_parcel` | `allocationId` must match the active generation at `parcelPoint`. |
+| `supervisor.unload_courier_parcel` | `allocationId` and `declaredItems`. For returns the declaration is the verified load, not the original order. |
+| `courier.transport_parcel` | `delivery: { items, pickupAllocationId, dropoffAllocationId, purchaseAtPickup }`. A null generation denotes a player-selected chest, even when the point is inside a warehouse. `purchaseAtPickup` defaults to false; true requires a player pickup and a destination lease. |
+
+A released generation cannot open, load, unload or release a later generation. A version 1
+lease is not reusable. The supervisor can wait for a busy reusable locker without failing or
+allocating another coordinate for the same task. Release still requires an empty readback.
+
+Version 2 requires the full declared manifest before moving cargo, and moves only those
+items and amounts. Undeclared goods and excess stay at the player pickup. The unload result adds
+`storage: { stockedItems, quarantinedItems }`; these two lists must account for `unloadedItems`.
+Only `stockedItems` can authorize sellable stock. An ordinary player drop-off may already
+contain items; proof is the verified addition of the parcel, not a count of pre-existing items.
+Player selection does not grant Minecraft access. Managed stock may be a player-selected
+destination; this does not itself authorize a platform purchase or credit sellable stock.
+
+For a task with `purchaseAtPickup=true`, immediately after fresh server readback verifies the
+entire pickup, B commits progress with `stage: "PICKUP2"` and
+`pickup: { orderId, courierNickname, container, items, observedAt }`. The same proof is repeated
+in the terminal result when available to tolerate reordered events. A verifies the task, courier,
+original pickup coordinate and exact declared manifest before authorizing one outgoing buyout
+at the order's quoted price. Progress must name the accepted courier. A terminal replay of
+the proof must agree with the report's courier and picked-up items. A bare `PICKUP1` or a
+terminal delivery without pickup proof does not authorize payment. Warehouse unloading
+updates stock only; it never buys these goods again. If already purchased cargo is returned,
+leave it for review rather than clawing back or issuing a second payment.
+
 Each result class also has a stable Java type id. It is not sent on the wire; the task id
 identifies the task and therefore the expected result.
 

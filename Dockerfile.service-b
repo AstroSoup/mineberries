@@ -1,0 +1,15 @@
+FROM node:24-bookworm-slim AS build
+WORKDIR /app
+COPY package.json package-lock.json tsconfig.json ./
+RUN npm ci --ignore-scripts
+COPY src/main/typescript ./src/main/typescript
+RUN npm run build
+
+FROM node:24-bookworm-slim
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts
+COPY --from=build /app/build/libs/dist ./build/libs/dist
+COPY documentation/schemas/*.json ./documentation/schemas/
+USER node
+CMD ["node", "build/libs/dist/main.js"]

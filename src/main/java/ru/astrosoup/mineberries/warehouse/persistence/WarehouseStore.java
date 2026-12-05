@@ -185,6 +185,19 @@ public class WarehouseStore extends SqlStore {
                 "id", order, "kind", kind.name()));
     }
 
+    public boolean stockInFlight(long warehouse) {
+        return scalar("""
+                SELECT EXISTS (SELECT 1 FROM warehouse_work w JOIN warehouse_reservation r USING (order_id)
+                    WHERE r.warehouse_id = :warehouse AND w.state = 'SUBMITTED'
+                      AND w.kind IN ('LOAD', 'INTAKE', 'RESTOCK'))
+                """, Boolean.class, "warehouse", warehouse);
+    }
+
+    public boolean purchaseAtPickup(long order) {
+        return Boolean.TRUE.equals(scalar("SELECT purchase_at_pickup FROM delivery_workflow WHERE order_id = :id",
+                Boolean.class, "id", order));
+    }
+
     public List<WarehouseViews.Work> works(long order) {
         return rows("SELECT * FROM warehouse_work WHERE order_id = :id ORDER BY kind", "id", order)
                 .stream().map(WarehouseStore::work).toList();

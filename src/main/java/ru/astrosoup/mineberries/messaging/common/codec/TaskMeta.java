@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import ru.astrosoup.mineberries.messaging.common.AbstractTask;
+import ru.astrosoup.mineberries.messaging.common.annotations.Property;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
@@ -37,7 +38,7 @@ public record TaskMeta(
         for (int i = 0; i < params.size(); i++) {
             Param param = params.get(i);
             String name = param.name();
-            if (!payload.containsKey(name))
+            if (!payload.containsKey(name) && !param.optional())
                 throw new IllegalArgumentException("Missing property \"" + name + "\" for task " + type);
 
             Object value = payload.get(name);
@@ -64,6 +65,8 @@ public record TaskMeta(
 
     /** A single task property and the field that holds its value. */
     public record Param(String name, Field field) {
+        boolean optional() { return !field.getType().isPrimitive() && field.getAnnotation(Property.class).optional(); }
+
         Object get(Object target) {
             try { return field.get(target); }
             catch (IllegalAccessException e) { throw new IllegalStateException(e); }

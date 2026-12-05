@@ -15,4 +15,6 @@ import java.lang.annotation.Target;
 public @interface Property {
     /** Payload name of the property; defaults to the field name when empty. */
     String value() default "";
+    /** Allows a missing key when reading older payloads; only valid for reference types. */
+    boolean optional() default false;
 }

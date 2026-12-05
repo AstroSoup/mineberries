@@ -161,8 +161,10 @@ public class TaskManager {
         }
     }
 
-    /** Version-checked nonterminal event; never use its arbitrary text as an audit message. */
-    public record Observation(UUID taskId, Instant occurredAt, TaskEvent<Object> event) {}
+    /** Version-checked nonterminal event and its authoritative request, not peer-supplied task parameters. */
+    public record Observation(AbstractTask<?> request, Instant occurredAt, TaskEvent<Object> event) {
+        public UUID taskId() { return request.id(); }
+    }
 
     @Scheduled(fixedDelayString = "${mineberries.messaging.continuation-scan-interval:1m}")
     void processUnownedTerminalTasks() {
@@ -408,7 +410,9 @@ public class TaskManager {
         }
         var observer = observers.get(task.type());
         if (!update.state().isTerminal() && observer != null) {
-            observer.accept(new Observation(task.taskId(), dto.occurredAt(), event));
+            AbstractTask<?> request = activeTask(task.taskId());
+            if (request == null) request = new TaskRehydrator(codec, persistence.mapper()).restore(task);
+            observer.accept(new Observation(request, dto.occurredAt(), event));
         }
         afterCommit(() -> {
             applyCommittedEvent(task, event, update.state().isTerminal());

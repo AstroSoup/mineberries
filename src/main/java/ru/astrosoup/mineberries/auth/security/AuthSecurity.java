@@ -23,6 +23,7 @@ import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
+import org.springframework.security.web.context.NullSecurityContextRepository;
 import org.springframework.web.filter.OncePerRequestFilter;
 import ru.astrosoup.mineberries.auth.config.AuthSettings;
 import ru.astrosoup.mineberries.auth.model.SessionIdentity;
@@ -53,7 +54,10 @@ class AuthSecurity {
     SecurityFilterChain accountSecurity(HttpSecurity http, CookieCsrfTokenRepository csrf, Sessions sessions)
             throws Exception {
         return http.securityMatcher("/auth/**", "/account/**", "/orders/**", "/disputes/**", "/admin/**")
-                .sessionManagement(config -> config.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                // The cookie filter authenticates every request. Only the explicit auth
+                // endpoints rotate CSRF; a protected GET must not clear the cookie.
+                .sessionManagement(config -> config.disable())
+                .securityContext(config -> config.securityContextRepository(new NullSecurityContextRepository()))
                 .requestCache(config -> config.disable())
                 .csrf(config -> config.csrfTokenRepository(csrf)
                         .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler() {
@@ -83,11 +87,11 @@ class AuthSecurity {
                                 "/orders/{orderId}/payment", "/admin/orders/{orderId}/payment")
                         .authenticated()
                         .requestMatchers(HttpMethod.GET, "/orders/{orderId}/tracking", "/admin/orders/{orderId}/tracking",
-                                "/admin/orders/{orderId}/logistics").authenticated()
+                                "/admin/orders/{orderId}/logistics", "/orders/{orderId}/events").authenticated()
                         .requestMatchers(HttpMethod.POST, "/orders", "/orders/{orderId}/cancel",
                                 "/admin/orders/{orderId}/parcel/release").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/orders/{orderId}/offer", "/orders/{orderId}/receipt",
-                                "/admin/orders/{orderId}/force-completion").authenticated()
+                                "/admin/orders/{orderId}/force-completion", "/admin/orders/{orderId}/loss-compensation").authenticated()
                         .anyRequest().denyAll())
                 .build();
     }

@@ -147,6 +147,7 @@ public class Warehouses {
     public long inventory(SessionIdentity caller, long warehouse) {
         long actor = access.require(caller, "inventory.run");
         long check = scan(warehouse);
+        if (check == 0) throw ApiProblem.conflict("warehouse_stock_work_in_progress");
         operations.audit(actor, null, "INVENTORY_REQUESTED", "Warehouse " + warehouse + " inventory " + check);
         return check;
     }
@@ -156,6 +157,7 @@ public class Warehouses {
         var site = site(warehouse, true);
         var running = rows.running(warehouse);
         if (running != null) return running.checkId();
+        if (rows.stockInFlight(warehouse)) return 0;
         var expected = rows.stock(warehouse).stream().filter(stock -> stock.quantity() > 0)
                 .map(stock -> new ItemAmount(stock.itemId(), stock.material(), stock.quantity())).toList();
         var task = new RunInventory(warehouse, expected);
@@ -225,7 +227,7 @@ public class Warehouses {
         var hold = requireHold(order);
         site(hold.warehouseId(), true);
         if (rows.work(order, WorkKind.ALLOCATE) != null) return;
-        var task = new ReserveParcelPoint(hold.warehouseId(), hold.slots());
+        var task = new ReserveParcelPoint(hold.warehouseId(), hold.slots(), true);
         submit(order, WorkKind.ALLOCATE, task);
     }
 
@@ -235,7 +237,8 @@ public class Warehouses {
         site(hold.warehouseId(), true);
         if (hold.inbound() || rows.work(order, WorkKind.LOAD) != null) return;
         var items = catalog.lines(order).stream().map(l -> new ItemAmount(l.itemId(), item(l.itemId()).material(), l.quantity())).toList();
-        submit(order, WorkKind.LOAD, new LoadCourierParcel(hold.warehouseId(), requireParcel(order), items));
+        submit(order, WorkKind.LOAD, new LoadCourierParcel(hold.warehouseId(), requireParcel(order), items,
+                rows.work(order, WorkKind.ALLOCATE).taskId()));
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -244,7 +247,11 @@ public class Warehouses {
         site(hold.warehouseId(), true);
         var kind = intake ? WorkKind.INTAKE : WorkKind.RESTOCK;
         if (hold.inbound() != intake || rows.work(order, kind) != null) return;
-        submit(order, kind, new UnloadCourierParcel(hold.warehouseId(), requireParcel(order)));
+        var items = intake ? catalog.lines(order).stream()
+                .map(l -> new ItemAmount(l.itemId(), item(l.itemId()).material(), l.quantity())).toList()
+                : json.readValue(rows.work(order, WorkKind.LOAD).report(), CourierParcelLoadResult.class).loadedItems();
+        submit(order, kind, new UnloadCourierParcel(hold.warehouseId(), requireParcel(order),
+                rows.work(order, WorkKind.ALLOCATE).taskId(), items));
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -378,16 +385,31 @@ public class Warehouses {
             return;
         }
         boolean intake = work.kind() == WorkKind.INTAKE;
-        if (intake) payments.lockIntakePayee(work.orderId());
+        boolean legacyPurchase = intake && !rows.purchaseAtPickup(work.orderId());
+        if (legacyPurchase) payments.lockIntakePayee(work.orderId());
         site(task.getWarehouseId(), true);
         var actual = quantities(result.unloadedItems());
+        if (task.getAllocationId() != null && result.storage() == null) {
+            review(work, "Unload did not distinguish stocked and quarantined goods", report);
+            return;
+        }
+        var stocked = result.storage() == null ? actual : quantities(result.storage().stockedItems());
+        var quarantined = result.storage() == null ? null : quantities(result.storage().quarantinedItems());
+        if (quarantined != null) {
+            var accounted = new HashMap<>(stocked);
+            quarantined.forEach((key, qty) -> accounted.merge(key, qty, Warehouses::boundedAdd));
+            if (!accounted.equals(actual)) {
+                review(work, "Storage evidence does not account for the unloaded parcel", report);
+                return;
+            }
+        }
         var expected = new HashMap<Material, Integer>();
         BigDecimal owed = BigDecimal.ZERO;
         if (intake) {
             for (var line : catalog.intakePrices(work.orderId())) {
                 var key = new Material(line.itemId(), Catalog.material(line.material()));
                 expected.put(key, line.quantity());
-                int accepted = Math.min(line.quantity(), actual.getOrDefault(key, 0));
+                int accepted = Math.min(line.quantity(), stocked.getOrDefault(key, 0));
                 rows.intakeLine(work.orderId(), line.itemId(), accepted, line.price());
                 if (accepted > 0) rows.addStock(task.getWarehouseId(), line.itemId(), accepted);
                 owed = owed.add(line.price().multiply(BigDecimal.valueOf(accepted)));
@@ -397,19 +419,20 @@ public class Warehouses {
             var moved = json.readValue(load.report(), CourierParcelLoadResult.class);
             expected.putAll(quantities(moved.loadedItems()));
             expected.forEach((key, quantity) -> {
-                int accepted = Math.min(quantity, actual.getOrDefault(key, 0));
+                int accepted = Math.min(quantity, stocked.getOrDefault(key, 0));
                 if (accepted > 0) rows.addStock(task.getWarehouseId(), key.itemId(), accepted);
             });
-            if (actual.equals(expected) && result.remainingItems().isEmpty()) rows.returnSpace(work.orderId(), 0);
+            if (stocked.equals(expected) && actual.equals(expected) && result.remainingItems().isEmpty()) rows.returnSpace(work.orderId(), 0);
         }
-        int quarantine = surplusSlots(actual, expected);
+        int quarantine = surplusSlots(quarantined == null ? actual : quarantined, quarantined == null ? expected : Map.of());
         rows.changed(task.getWarehouseId(), quarantine);
         rows.reservationState(work.orderId(), "CONSUMED");
         if (result.remainingItems().isEmpty()) releaseParcel(work.orderId());
-        if (!actual.equals(expected) || !result.remainingItems().isEmpty()) {
+        boolean discrepancy = !stocked.equals(expected) || !actual.equals(expected) || !result.remainingItems().isEmpty();
+        if (discrepancy) {
             operations.report(work.orderId(), "DISCREPANCY", "HIGH", "Verified unload differed from the manifest, task " + task.id());
         }
-        if (intake && owed.signum() > 0) {
+        if (legacyPurchase && owed.signum() > 0) {
             try {
                 DomainPreconditions.amount(owed, "verified purchase");
             } catch (IllegalArgumentException overflow) {
@@ -418,7 +441,7 @@ public class Warehouses {
             }
             payments.intake(work.orderId(), owed);
         }
-        rows.finish(task.id(), !intake && (!actual.equals(expected) || !result.remainingItems().isEmpty()) ? "REVIEW" : "CONFIRMED", report);
+        rows.finish(task.id(), !intake && discrepancy ? "REVIEW" : "CONFIRMED", report);
     }
 
     private int surplusSlots(Map<Material, Integer> actual, Map<Material, Integer> expected) {
@@ -444,7 +467,7 @@ public class Warehouses {
             return;
         }
         var result = task.result().join();
-        boolean stale = site.revision() != check.revision();
+        boolean stale = site.revision() != check.revision() || rows.stockInFlight(site.warehouseId());
         rows.finishInventory(check.checkId(), false, stale, json.writeValueAsString(result));
         if (stale) rows.due(site.warehouseId(), true);
         var expected = quantities(task.getExpectedItems());

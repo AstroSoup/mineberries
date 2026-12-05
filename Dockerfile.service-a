@@ -1,0 +1,13 @@
+FROM eclipse-temurin:21-jdk-jammy AS build
+WORKDIR /app
+COPY gradle ./gradle
+COPY gradlew build.gradle settings.gradle ./
+COPY src/main ./src/main
+COPY documentation/schemas ./documentation/schemas
+RUN --mount=type=cache,target=/root/.gradle ./gradlew --no-daemon bootJar
+
+FROM eclipse-temurin:21-jre-alpine
+WORKDIR /app
+COPY --from=build /app/build/libs/*.jar /app/service.jar
+USER 1000:1000
+ENTRYPOINT ["java", "-jar", "/app/service.jar"]

@@ -28,7 +28,7 @@ public final class OrderCommands {
     /** Commercial and operational fields of an order created by this workflow. */
     public record Managed(long id, Route route, Status status, long buyer, Long seller, long pickupId, long dropoffId,
                           BigDecimal total, BigDecimal goods, BigDecimal fee, Instant paidAt,
-                          Instant cancelRequestedAt, Long deliveredPoint, Plan plan) {
+                          Instant cancelRequestedAt, Long deliveredPoint, Plan plan, boolean purchaseAtPickup) {
         public boolean involves(long user) { return user == buyer || seller != null && seller == user; }
         public boolean paidRoute() { return route != Route.PLAYER_TO_WAREHOUSE; }
         public boolean usesWarehouse() { return route != Route.PLAYER_TO_PLAYER; }

@@ -1,6 +1,7 @@
 package ru.astrosoup.mineberries.delivery.persistence;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -18,15 +19,18 @@ public class OrderReadRepository {
     @PersistenceContext
     private EntityManager entities;
 
-    public List<OrderViews.Summary> list(Long participant, OrderViews.Status status, Long beforeId, int limit) {
+    public List<OrderViews.Summary> list(Long participant, OrderViews.Status status, Long beforeId, int limit,
+                                        LocalDateTime from, LocalDateTime to) {
         var jpql = "SELECT o FROM DeliveryOrderRead o WHERE 1 = 1"
                 + participation(participant)
                 + (status == null ? "" : " AND o.status = :status")
                 + (beforeId == null ? "" : " AND o.id < :beforeId")
+                + (from == null ? "" : " AND o.createdAt >= :from AND o.createdAt < :to")
                 + " ORDER BY o.id DESC";
         var query = withParticipant(entities.createQuery(jpql, OrderReadEntity.class), participant);
         if (status != null) query.setParameter("status", status);
         if (beforeId != null) query.setParameter("beforeId", beforeId);
+        if (from != null) query.setParameter("from", from).setParameter("to", to);
         return query.setMaxResults(limit).getResultList().stream().map(OrderReadEntity::summary).toList();
     }
 

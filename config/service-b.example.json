@@ -1,0 +1,32 @@
+{
+  "server": {
+    "host": "localhost",
+    "port": 25565,
+    "worlds": { "overworld": "minecraft:overworld" }
+  },
+  "banker": { "nickname": "MineBanker", "passwordEnv": "BOT_BANKER_PASSWORD" },
+  "supervisor": { "nickname": "MineSupervisor", "passwordEnv": "BOT_SUPERVISOR_PASSWORD" },
+  "warehouses": [
+    {
+      "warehouseId": 1,
+      "bounds": {
+        "from": { "world": "overworld", "x": 96, "y": 60, "z": 96 },
+        "to": { "world": "overworld", "x": 116, "y": 72, "z": 116 }
+      },
+      "entrance": { "world": "overworld", "x": 100, "y": 64, "z": 100 },
+      "lockers": {
+        "from": { "world": "overworld", "x": 111, "y": 64, "z": 109 },
+        "to": { "world": "overworld", "x": 115, "y": 64, "z": 113 }
+      },
+      "ender": {
+        "fixed": [],
+        "pads": [{ "world": "overworld", "x": 109, "y": 64, "z": 109 }]
+      }
+    }
+  ],
+  "catalog": [{ "itemId": 1, "material": "cobblestone" }],
+  "gear": { "enderChests": 1, "pickaxeUses": 8, "food": "cooked_beef", "minFood": 8 },
+  "courierLimit": 3,
+  "trustLivePaymentTimestamps": false,
+  "courierKeys": {}
+}

@@ -69,6 +69,13 @@ class ModerationController {
         disputes.decide(caller, id, body.approved(), body.reason(), body.recipientId(), body.amount());
     }
 
+    @PutMapping("/admin/orders/{id}/loss-compensation")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Authorize one compensation directly from a verified full-loss order")
+    void compensateLoss(@AuthenticationPrincipal SessionIdentity caller, @PathVariable long id, @RequestBody Award body) {
+        disputes.compensateLoss(caller, id, body.recipientId(), body.amount(), body.reason());
+    }
+
     @GetMapping("/disputes/{id}/evidence")
     @Operation(summary = "List private screenshot metadata")
     List<Evidence> evidence(@AuthenticationPrincipal SessionIdentity caller, @PathVariable long id) { return disputes.evidence(caller, id); }
@@ -94,4 +101,5 @@ class ModerationController {
     record Open(Claim type, String description) {}
     /** Reasoned decision by the assigned operator; an award must be explicit. */
     record Decision(Boolean approved, String reason, Long recipientId, BigDecimal amount) {}
+    record Award(long recipientId, BigDecimal amount, String reason) {}
 }

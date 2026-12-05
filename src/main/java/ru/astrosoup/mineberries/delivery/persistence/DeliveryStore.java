@@ -19,7 +19,7 @@ import ru.astrosoup.mineberries.support.persistence.SqlStore;
 @Repository
 public class DeliveryStore extends SqlStore {
     private static final String MANAGED = """
-            SELECT o.*, w.goods_price, w.fee, w.cancel_requested_at, w.delivered_point_id, w.plan, w.request_hash
+            SELECT o.*, w.goods_price, w.fee, w.cancel_requested_at, w.delivered_point_id, w.plan, w.request_hash, w.purchase_at_pickup
             FROM delivery_order o JOIN delivery_workflow w USING (order_id)
             """;
 
@@ -43,11 +43,12 @@ public class DeliveryStore extends SqlStore {
         return id;
     }
 
-    public void start(long id, long actor, String key, byte[] digest, BigDecimal goods, BigDecimal fee, Instant now) {
+    public void start(long id, long actor, String key, byte[] digest, BigDecimal goods, BigDecimal fee, Instant now, boolean purchaseAtPickup) {
         write("""
-                INSERT INTO delivery_workflow (order_id, creator_id, idempotency_key, request_hash, goods_price, fee, next_check_at)
-                VALUES (:id, :actor, :key, :digest, :goods, :fee, :now)
-                """, "id", id, "actor", actor, "key", key, "digest", digest, "goods", goods, "fee", fee, "now", now);
+                INSERT INTO delivery_workflow (order_id, creator_id, idempotency_key, request_hash, goods_price, fee, next_check_at, purchase_at_pickup)
+                VALUES (:id, :actor, :key, :digest, :goods, :fee, :now, :purchase)
+                """, "id", id, "actor", actor, "key", key, "digest", digest, "goods", goods, "fee", fee, "now", now,
+                "purchase", purchaseAtPickup);
     }
 
     public void line(long id, PricedLine line) {
@@ -133,7 +134,8 @@ public class DeliveryStore extends SqlStore {
                 Status.valueOf(r.get("status", String.class)), r.get("customer_id", Long.class), r.get("seller_id", Long.class),
                 r.get("pickup_point_id", Long.class), r.get("dropoff_point_id", Long.class), r.get("total_price", BigDecimal.class),
                 r.get("goods_price", BigDecimal.class), r.get("fee", BigDecimal.class), instant(r, "paid_at"),
-                instant(r, "cancel_requested_at"), r.get("delivered_point_id", Long.class), plan == null ? null : Plan.valueOf(plan));
+                instant(r, "cancel_requested_at"), r.get("delivered_point_id", Long.class), plan == null ? null : Plan.valueOf(plan),
+                r.get("purchase_at_pickup", Boolean.class));
     }
 
     /** Existing order plus the digest used to distinguish a retry from a new request. */

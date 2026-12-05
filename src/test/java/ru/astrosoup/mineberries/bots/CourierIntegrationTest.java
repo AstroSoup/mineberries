@@ -75,14 +75,14 @@ class CourierIntegrationTest extends AbstractMarketplaceIntegrationTest {
         var pickup = new WorldPoint("overworld", 2, 64, 0);
         var dropoff = new WorldPoint("overworld", 4, 64, 0);
         var tx = new TransactionTemplate(transactions);
-        assertThat(tx.<Boolean>execute(status -> dispatches.submit(order, pickup, dropoff, true))).isFalse();
+        assertThat(tx.<Boolean>execute(status -> dispatches.submit(order, pickup, dropoff, true, null))).isFalse();
         couriers.poll();
         var sample = sent(jdbc.sql("SELECT message_id FROM courier_registry_poll").query(UUID.class).single());
         var at = Instant.now();
         publish(sample, 0, "COMPLETED", at, Map.of("observedAt", at, "couriers", List.of(
                 Map.of("nickname", nickname, "state", "READY", "position", Map.of("world", "overworld", "x", 5, "y", 64, "z", 0)))));
         processed(sample);
-        assertThat(tx.<Boolean>execute(status -> dispatches.submit(order, pickup, dropoff, true))).isTrue();
+        assertThat(tx.<Boolean>execute(status -> dispatches.submit(order, pickup, dropoff, true, null))).isTrue();
         var work = sent(dispatches.find(order).taskId());
         publish(work, 0, "ACCEPTED", Instant.now(), Map.of("bot", nickname));
         publish(work, 1, "PROGRESS", Instant.now(), Map.of("stage", "PICKUP1"));
@@ -104,7 +104,7 @@ class CourierIntegrationTest extends AbstractMarketplaceIntegrationTest {
                 .andExpect(jsonPath("$[0].password").doesNotExist());
         assertThat(dispatches.find(order).terminal()).isFalse();
         long other = order("WAREHOUSE_TO_PLAYER", "QUEUED", player.userId(), null, 25);
-        assertThat(tx.<Boolean>execute(status -> dispatches.submit(other, pickup, dropoff, true))).isFalse();
+        assertThat(tx.<Boolean>execute(status -> dispatches.submit(other, pickup, dropoff, true, null))).isFalse();
     }
 
     private UUID command(long courier) {

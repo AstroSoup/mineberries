@@ -76,6 +76,9 @@ legacy couriers; the old plaintext column was removed.
   `POST /admin/disputes/{id}/decision`. An authorized award includes a
   participant `recipientId` and positive `amount`; rejection and review without
   an award do not send money.
+- `PUT /admin/orders/{id}/loss-compensation` authorizes one audited award
+  directly for a positively verified loss. It requires `compensation.assign`
+  and `dispute.resolve` and does not replace the standard loss refund.
 - `GET /admin/incidents` and `GET /admin/logs` take RFC 3339 `from` and `to`
   (inclusive start, exclusive end) bounded to 31 days. `PUT
   /admin/incidents/{id}/resolution` is a recorded review, not custody or money
@@ -97,6 +100,8 @@ incident alone is not a substitute.
 | `mineberries.delivery.p2p-fee` | `10.00`, captured when the offer is created |
 | `mineberries.delivery.dispatch-slots` | `16`; at most `max(1, floor(0.8 × slots))` dispatched at a time |
 | `mineberries.delivery.reconcile-interval` | `500ms`; durable order-step check interval |
+| `mineberries.delivery.worlds` | Optional comma-separated world names accepted at checkout; align with B |
+| `mineberries.delivery.sse-slots` | `256`; concurrent participant order event streams |
 | `mineberries.courier.registry-interval` | `8s`; request the next sample when there is no outstanding poll |
 | `mineberries.courier.freshness` | `25s`; after this the last sample cannot authorize dispatch |
 | `mineberries.courier.credential-public-key` | Base64 X.509 RSA key from B; unset disables couriers registration, not the rest of A |
@@ -104,7 +109,8 @@ incident alone is not a substitute.
 | `mineberries.warehouse.inventory-cron` | `0 */30 * * * *` UTC (`-` disables these periodic scans) |
 | `mineberries.warehouse.change-scan` | `5s`; checks for warehouse stock revisions needing a scan |
 
-Production diagnostics should collect application logs and `/actuator/health`
+The [local test stand](test-stand.md) collects A, B and PostgreSQL diagnostics
+and exposes B readiness. Production diagnostics should collect application logs and `/actuator/health`
 behind deployment access controls. Prefer PostgreSQL connection/health metrics
 and log events without payloads; do not capture passwords, cookies, OTPs, SQL
 binds, evidence bytes or broker bodies. Catalog and evidence bytes live inside

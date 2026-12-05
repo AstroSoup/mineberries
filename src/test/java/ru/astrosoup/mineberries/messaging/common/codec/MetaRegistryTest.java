@@ -121,10 +121,10 @@ class MetaRegistryTest {
                 PaymentSentResult.class, List.of("recipientNickname", "amount"));
         assertTask(LoadCourierParcel.class, "supervisor.load_courier_parcel",
                 CourierParcelLoadResult.class,
-                List.of("warehouseId", "parcelPoint", "items"));
+                List.of("warehouseId", "parcelPoint", "items", "allocationId"));
         assertTask(UnloadCourierParcel.class, "supervisor.unload_courier_parcel",
                 CourierParcelUnloadResult.class,
-                List.of("warehouseId", "parcelPoint"));
+                List.of("warehouseId", "parcelPoint", "allocationId", "declaredItems"));
         assertTask(RunInventory.class, "supervisor.run_inventory",
                 InventoryReport.class, List.of("warehouseId", "expectedItems"));
         assertTask(DeliverOrder.class, "courier.deliver_order",

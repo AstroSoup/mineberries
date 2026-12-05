@@ -50,7 +50,7 @@ class OrderCommandController {
 
     @PutMapping("/orders/{id}/receipt")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @Operation(summary = "Confirm receipt after verified player-to-player delivery as the buyer")
+    @Operation(summary = "Confirm receipt after verified delivery of a paid order as the buyer")
     void receipt(@AuthenticationPrincipal SessionIdentity caller, @PathVariable long id) { workflow.receipt(caller, id, false, null); }
 
     @PutMapping("/admin/orders/{id}/force-completion")

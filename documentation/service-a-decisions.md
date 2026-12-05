@@ -1,9 +1,9 @@
 # Service A implementation decisions
 
-The approved product rules refine the coursework PDF: P2W buys eligible goods
-at verified intake, W2P resale never pays a seller, and P2P charges the quoted
-delivery fee. This document records choices where the PDF, draft tables and
-running application did not provide a complete implementation rule.
+Current product rules refine the coursework PDF: new P2W orders buy declared
+goods at verified pickup, W2P never pays a seller, and P2P charges the quoted
+delivery fee. Sections 11–19 describe the earlier implementation. The pickup
+buyout replaces its intake-time purchase for orders quoted under migration 21.
 
 ## 11 — Marketplace access and the operations journal
 
@@ -335,3 +335,16 @@ These are Service A assertions over hand-published peer observations. They do
 not verify game-side ownership, physical parcel recovery, real game-currency
 timing, or production performance. See the [integration checklist](delivery-integration-gaps.md)
 and [operations guide](marketplace-api.md) before enabling real orders.
+
+## 20–21 — Self-service dispatch and pickup buyout
+
+- Players select endpoints through the existing routes, not B's legacy
+  allowlist. Version 2 carries the full manifest and warehouse generation.
+  W2P and P2P remain frozen through delivery until the guarded receipt.
+- A snapshots the new P2W quote when it creates the order. Exact full
+  `PICKUP2` proof authorizes one buyout before warehouse unload. The supervisor's
+  split result is stock-accounting evidence, and the old rule is retained for
+  orders created before the pickup-buyout flag existed.
+- B records fresh handoff proof with the custody checkpoint and relays events
+  in durable sequence. Inventory ignores snapshots taken across pending stock
+  work. Read-only registry polling can recover from an abandoned sample.

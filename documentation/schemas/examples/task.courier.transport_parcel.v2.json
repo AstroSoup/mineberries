@@ -1,0 +1,18 @@
+{
+  "kind": "task",
+  "messageId": "b288d435-94b2-484a-9006-b78557f2eaae",
+  "type": "courier.transport_parcel",
+  "schemaVersion": 2,
+  "payload": {
+    "orderId": 19,
+    "pickupContainer": { "world": "overworld", "x": 200, "y": 63, "z": -176 },
+    "dropoffContainer": { "world": "overworld", "x": 321, "y": 63, "z": -209 },
+    "allowFallback": false,
+    "delivery": {
+      "items": [{ "itemId": 1, "material": "minecraft:stone", "quantity": 64 }],
+      "pickupAllocationId": null,
+      "dropoffAllocationId": null,
+      "purchaseAtPickup": false
+    }
+  }
+}

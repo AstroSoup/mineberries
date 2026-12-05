@@ -9,6 +9,7 @@ import org.springframework.stereotype.Repository;
 import ru.astrosoup.mineberries.bots.model.BotViews.Dispatch;
 import ru.astrosoup.mineberries.bots.model.BotViews.Location;
 import ru.astrosoup.mineberries.messaging.courier.model.CourierSignal.Position;
+import ru.astrosoup.mineberries.messaging.courier.model.ParcelPickupProof;
 import ru.astrosoup.mineberries.messaging.courier.results.ParcelTransportResult;
 import ru.astrosoup.mineberries.support.persistence.SqlStore;
 import tools.jackson.databind.ObjectMapper;
@@ -64,6 +65,13 @@ public class DispatchStore extends SqlStore {
                 + milestone.column + " IS NULL", "task", task, "at", at) > 0;
     }
 
+    public void pickupProof(UUID task, ParcelPickupProof proof) {
+        write("""
+                UPDATE courier_dispatch SET pickup_proof = CAST(:proof AS jsonb), picked_up_at = COALESCE(picked_up_at, :at)
+                WHERE message_id = :task AND pickup_proof IS NULL
+                """, "proof", json.writeValueAsString(proof), "at", proof.observedAt(), "task", task);
+    }
+
     public void position(UUID task, Position position, Instant at) {
         var encoded = json.writeValueAsString(position);
         write("""
@@ -97,11 +105,13 @@ public class DispatchStore extends SqlStore {
         if (r == null) return null;
         var position = r.get("last_position");
         var report = r.get("report");
+        var pickup = r.get("pickup_proof");
         return new Dispatch(r.get("message_id", UUID.class), r.get("order_id", Long.class),
                 r.get("assigned_name", String.class), instant(r, "started_at"), instant(r, "accepted_at"),
                 instant(r, "picked_up_at"), instant(r, "blocked_at"), instant(r, "death_at"),
                 position == null ? null : new Location(json.readValue(position.toString(), Position.class), instant(r, "position_at")),
                 instant(r, "terminal_at"), report == null ? null : json.readValue(report.toString(), ParcelTransportResult.class),
-                r.get("inconsistent", Boolean.class));
+                r.get("inconsistent", Boolean.class),
+                pickup == null ? null : json.readValue(pickup.toString(), ParcelPickupProof.class));
     }
 }

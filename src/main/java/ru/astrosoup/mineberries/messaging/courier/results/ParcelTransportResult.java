@@ -3,18 +3,26 @@ package ru.astrosoup.mineberries.messaging.courier.results;
 import java.time.Instant;
 import java.util.List;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import ru.astrosoup.mineberries.messaging.common.annotations.Property;
 import ru.astrosoup.mineberries.messaging.common.annotations.Result;
 import ru.astrosoup.mineberries.messaging.common.domain.DomainPreconditions;
 import ru.astrosoup.mineberries.messaging.common.domain.ItemAmount;
 import ru.astrosoup.mineberries.messaging.common.domain.WorldPoint;
+import ru.astrosoup.mineberries.messaging.courier.model.ParcelPickupProof;
 
 /** The courier's complete evidence of what was picked up and where it physically ended up. */
 @Result("courier.transport_parcel.result")
 public record ParcelTransportResult(@Property long orderId, @Property String courierNickname,
         @Property Disposition disposition, @Property Reason reason, @Property WorldPoint container,
         @Property boolean usedFallback, @Property List<ItemAmount> pickedUpItems,
-        @Property List<ItemAmount> locatedItems, @Property Instant finishedAt) {
+        @Property List<ItemAmount> locatedItems, @Property Instant finishedAt,
+        @Property(optional = true) @JsonInclude(JsonInclude.Include.NON_NULL) ParcelPickupProof pickup) {
+    public ParcelTransportResult(long orderId, String nickname, Disposition disposition, Reason reason, WorldPoint container,
+                                 boolean usedFallback, List<ItemAmount> pickedUp, List<ItemAmount> located, Instant at) {
+        this(orderId, nickname, disposition, reason, container, usedFallback, pickedUp, located, at, null);
+    }
+
     public ParcelTransportResult {
         DomainPreconditions.positive(orderId, "orderId");
         DomainPreconditions.nonNull(disposition, "disposition");

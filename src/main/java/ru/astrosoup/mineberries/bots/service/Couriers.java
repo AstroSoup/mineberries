@@ -93,7 +93,11 @@ public class Couriers {
 
     /** One read-only work item can be outstanding, including after A or B restarts. */
     public void poll() {
-        if (!rows.monitoringNeeded() || rows.lockPoll().taskId() != null) return;
+        if (!rows.monitoringNeeded()) return;
+        var poll = rows.lockPoll();
+        // Only a read-only sample can be superseded. A lost request cannot stop monitoring forever.
+        if (poll.taskId() != null && poll.requestedAt().plus(freshness.multipliedBy(2)).isAfter(clock.instant())) return;
+        if (poll.taskId() != null) operations.report(null, "SYNC_ERROR", "MEDIUM", "Courier readiness sample did not arrive");
         var task = new InspectCouriers();
         rows.startPoll(task.id(), clock.instant());
         tasks.submit(task);

@@ -56,3 +56,9 @@ databaseChangeLog:
   - include:
       file: changes/19-payer-correlation.sql
       relativeToChangelogFile: true
+  - include:
+      file: changes/20-operational-workflows.sql
+      relativeToChangelogFile: true
+  - include:
+      file: changes/21-pickup-buyout.sql
+      relativeToChangelogFile: true

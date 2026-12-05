@@ -94,7 +94,7 @@ public class Payments {
         transfer(orderId, order.customerId(), Kind.REFUND, within(amount, frozen.amount()), null);
     }
 
-    /** Pays a P2W seller once for a verified intake, not for courier delivery or resale. */
+    /** Pays a P2W seller once: after verified pickup on new orders, or verified intake on legacy orders. */
     @Transactional(propagation = Propagation.MANDATORY)
     public void intake(long orderId, BigDecimal verifiedAmount) {
         var order = order(orderId);

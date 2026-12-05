@@ -25,6 +25,7 @@ public class LoadCourierParcel extends AbstractTask<CourierParcelLoadResult> {
     @Property private final long warehouseId;
     @Property private final WorldPoint parcelPoint;
     @Property private final List<ItemAmount> items;
+    @Property(optional = true) private final UUID allocationId;
 
     public LoadCourierParcel(
             long warehouseId,
@@ -34,9 +35,20 @@ public class LoadCourierParcel extends AbstractTask<CourierParcelLoadResult> {
     }
 
     public LoadCourierParcel(UUID id, long warehouseId, WorldPoint parcelPoint, List<ItemAmount> items) {
+        this(id, warehouseId, parcelPoint, items, null);
+    }
+
+    public LoadCourierParcel(long warehouseId, WorldPoint parcelPoint, List<ItemAmount> items, UUID allocationId) {
+        this(UUID.randomUUID(), warehouseId, parcelPoint, items, allocationId);
+    }
+
+    public LoadCourierParcel(UUID id, long warehouseId, WorldPoint parcelPoint, List<ItemAmount> items, UUID allocationId) {
         super(id);
         this.warehouseId = DomainPreconditions.positive(warehouseId, "warehouseId");
         this.parcelPoint = DomainPreconditions.nonNull(parcelPoint, "parcelPoint");
         this.items = DomainPreconditions.nonEmpty(items, "items");
+        this.allocationId = allocationId;
     }
+
+    @Override public int schemaVersion() { return allocationId == null ? 1 : 2; }
 }

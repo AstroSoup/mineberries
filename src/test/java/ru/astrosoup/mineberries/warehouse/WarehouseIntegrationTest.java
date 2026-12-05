@@ -99,7 +99,8 @@ class WarehouseIntegrationTest extends AbstractMarketplaceIntegrationTest {
 
         var intake = work(order, "INTAKE");
         var report = Map.of("parcelPoint", point, "unloadedItems", List.of(amount(fixture, 7)),
-                "remainingItems", List.of(amount(fixture, 1)), "unloadedAt", Instant.now().toString());
+                "remainingItems", List.of(amount(fixture, 1)), "unloadedAt", Instant.now().toString(),
+                "storage", Map.of("stockedItems", List.of(amount(fixture, 4)), "quarantinedItems", List.of(amount(fixture, 3))));
         publish(intake, 0, "COMPLETED", Instant.now(), report);
         publish(intake, 0, "COMPLETED", Instant.now(), report);
         processed(intake);
